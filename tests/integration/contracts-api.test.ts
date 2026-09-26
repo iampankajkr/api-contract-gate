@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { hashSchema } from "@/core/contracts/hash-schema";
-import { getDatabase } from "@/server/db";
+import { closeDatabase } from "@/server/db";
 import { GET as getContractById } from "@/app/api/contracts/[id]/route";
 import { GET as listContracts, POST as createContract } from "@/app/api/contracts/route";
 
@@ -18,7 +18,7 @@ describe("contract API", () => {
   });
 
   afterAll(() => {
-    getDatabase().close();
+    closeDatabase();
     delete process.env.API_CONTRACT_GATE_DB_PATH;
     rmSync(directory, { recursive: true, force: true });
   });

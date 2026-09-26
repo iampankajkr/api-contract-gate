@@ -69,3 +69,10 @@ export function getDatabase(): AppDatabase {
   defaultDatabase ??= openDatabase();
   return defaultDatabase;
 }
+
+export function closeDatabase(): void {
+  if (defaultDatabase?.open) {
+    defaultDatabase.close();
+  }
+  defaultDatabase = undefined;
+}

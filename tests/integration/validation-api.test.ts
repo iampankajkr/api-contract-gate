@@ -1,0 +1,160 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { POST as validateContract } from "@/app/api/contracts/[id]/validate/route";
+import { GET as getRun } from "@/app/api/runs/[id]/route";
+import { inferSchema } from "@/core/contracts/infer-schema";
+import { closeDatabase, getDatabase } from "@/server/db";
+import {
+  createContract,
+  createRevision,
+} from "@/server/repositories/contracts";
+import { brokenOrder, correctedOrder, expectedOrder } from "@/sample/order-payloads";
+
+describe("validation API", () => {
+  let directory: string;
+  let server: Server;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    closeDatabase();
+    directory = mkdtempSync(join(tmpdir(), "api-contract-gate-validation-"));
+    process.env.API_CONTRACT_GATE_DB_PATH = join(directory, "validation.db");
+
+    server = createServer((request, response) => {
+      response.setHeader("content-type", "application/json");
+      if (request.url === "/broken") {
+        response.end(JSON.stringify(brokenOrder));
+        return;
+      }
+      if (request.url === "/corrected") {
+        response.end(JSON.stringify(correctedOrder));
+        return;
+      }
+      response.statusCode = 404;
+      response.end(JSON.stringify({ error: "not found" }));
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Test server did not expose a TCP port");
+    }
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    closeDatabase();
+    delete process.env.API_CONTRACT_GATE_DB_PATH;
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  function newOrderContract() {
+    return createContract({
+      name: "Order Details API",
+      ticketReference: "DEMO-101",
+      expected: expectedOrder,
+      schema: inferSchema(expectedOrder),
+    });
+  }
+
+  async function run(contractId: string, targetUrl: string) {
+    return validateContract(
+      new Request(`http://localhost/api/contracts/${contractId}/validate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ targetUrl }),
+      }),
+      { params: Promise.resolve({ id: contractId }) },
+    );
+  }
+
+  test("persists_broken_and_corrected_sample_results", async () => {
+    const contract = newOrderContract();
+
+    const brokenResponse = await run(contract.id, `${baseUrl}/broken`);
+    const brokenBody = await brokenResponse.json();
+    const brokenReport = await getRun(new Request("http://localhost"), {
+      params: Promise.resolve({ id: brokenBody.runId }),
+    });
+    const broken = await brokenReport.json();
+
+    expect(brokenResponse.status).toBe(201);
+    expect(brokenBody.reportUrl).toBe(`/runs/${brokenBody.runId}`);
+    expect(broken).toMatchObject({
+      contractId: contract.id,
+      revisionId: contract.currentRevision.id,
+      schemaHash: contract.currentRevision.schemaHash,
+      targetUrl: `${baseUrl}/broken`,
+      status: "contract_failed",
+      isCurrent: true,
+    });
+    expect(broken.mismatches.map(({ path }: { path: string }) => path)).toEqual(
+      expect.arrayContaining([
+        "/customer/email",
+        "/total",
+        "/items/0/quantity",
+      ]),
+    );
+
+    const correctedResponse = await run(contract.id, `${baseUrl}/corrected`);
+    const correctedBody = await correctedResponse.json();
+    const correctedReport = await getRun(new Request("http://localhost"), {
+      params: Promise.resolve({ id: correctedBody.runId }),
+    });
+
+    await expect(correctedReport.json()).resolves.toMatchObject({
+      status: "passed",
+      mismatches: [],
+      targetUrl: `${baseUrl}/corrected`,
+    });
+  });
+
+  test("rejects_unsupported_schemes_and_missing_contracts", async () => {
+    const contract = newOrderContract();
+    const unsupported = await run(contract.id, "file:///private/secret.json");
+    const missing = await run("missing-contract", `${baseUrl}/corrected`);
+
+    expect(unsupported.status).toBe(400);
+    await expect(unsupported.json()).resolves.toEqual({
+      error: {
+        code: "INVALID_TARGET_URL",
+        message: expect.stringContaining("http or https"),
+      },
+    });
+    expect(missing.status).toBe(404);
+  });
+
+  test("marks_a_run_non_current_after_a_new_revision_is_created", async () => {
+    const contract = newOrderContract();
+    const response = await run(contract.id, `${baseUrl}/corrected`);
+    const { runId } = await response.json();
+
+    const nextExpected = { ...expectedOrder, deliveryWindow: "09:00–12:00" };
+    createRevision(
+      contract.id,
+      nextExpected,
+      inferSchema(nextExpected),
+      getDatabase(),
+    );
+
+    const reportResponse = await getRun(new Request("http://localhost"), {
+      params: Promise.resolve({ id: runId }),
+    });
+
+    await expect(reportResponse.json()).resolves.toMatchObject({
+      revisionId: contract.currentRevision.id,
+      revisionNumber: 1,
+      isCurrent: false,
+    });
+  });
+});
