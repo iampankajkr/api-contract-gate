@@ -38,10 +38,65 @@ export interface ValidationMismatch {
 
 export interface ContractRevision {
   id: string;
-  projectId: string;
+  contractId: string;
   revision: number;
-  example: JsonValue;
+  expected: JsonValue;
   schema: JsonSchema;
   schemaHash: string;
   createdAt: string;
+}
+
+export interface CreateContractInput {
+  name: string;
+  ticketReference?: string;
+  expected: JsonValue;
+  schema: JsonSchema;
+}
+
+export interface Contract {
+  id: string;
+  name: string;
+  ticketReference: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContractWithRevision extends Contract {
+  currentRevision: ContractRevision;
+}
+
+export type ContractWithCurrentRevision = ContractWithRevision;
+
+export interface ContractSummary extends Contract {
+  currentRevisionNumber: number;
+  currentSchemaHash: string;
+}
+
+export interface SaveRunInput {
+  contractId: string;
+  revisionId: string;
+  targetUrl: string;
+  status: ValidationStatus;
+  httpStatus?: number | null;
+  durationMs: number;
+  mismatches?: ValidationMismatch[];
+}
+
+export interface ValidationRun {
+  id: string;
+  contractId: string;
+  revisionId: string;
+  schemaHash: string;
+  targetUrl: string;
+  status: ValidationStatus;
+  httpStatus: number | null;
+  durationMs: number;
+  mismatches: ValidationMismatch[];
+  createdAt: string;
+}
+
+export interface ValidationRunWithContract extends ValidationRun {
+  contractName: string;
+  revisionNumber: number;
+  isCurrent: boolean;
 }
