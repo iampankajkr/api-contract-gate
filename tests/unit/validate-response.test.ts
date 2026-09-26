@@ -1,0 +1,67 @@
+import { describe, expect, test } from "vitest";
+
+import { inferSchema } from "@/core/contracts/infer-schema";
+import { validateResponse } from "@/core/validation/validate-response";
+
+const expectedOrder = {
+  orderId: "ORD-1001",
+  status: "processing",
+  total: 129.97,
+  customer: {
+    id: "CUS-42",
+    name: "Asha Rao",
+    email: "asha@example.com",
+  },
+  items: [
+    {
+      productId: "SKU-RED-CHAIR",
+      name: "Red Chair",
+      quantity: 2,
+      unitPrice: 49.99,
+    },
+  ],
+};
+
+describe("validateResponse", () => {
+  test("normalizes_missing_and_type_mismatches", () => {
+    const schema = inferSchema(expectedOrder);
+    const brokenOrder = {
+      ...expectedOrder,
+      total: "129.97",
+      customer: {
+        id: expectedOrder.customer.id,
+        name: expectedOrder.customer.name,
+      },
+      items: [{ ...expectedOrder.items[0], quantity: "2" }],
+    };
+
+    const result = validateResponse(schema, brokenOrder);
+
+    expect(result.valid).toBe(false);
+    expect(result.mismatches).toEqual(
+      expect.arrayContaining([
+        {
+          path: "/customer/email",
+          keyword: "required",
+          message: "must have required property 'email'",
+        },
+        {
+          path: "/total",
+          keyword: "type",
+          message: "must be number",
+        },
+        {
+          path: "/items/0/quantity",
+          keyword: "type",
+          message: "must be integer",
+        },
+      ]),
+    );
+  });
+
+  test("passes_a_corrected_payload", () => {
+    const result = validateResponse(inferSchema(expectedOrder), expectedOrder);
+
+    expect(result).toEqual({ valid: true, mismatches: [] });
+  });
+});
