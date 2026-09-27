@@ -1,0 +1,15 @@
+services:
+  api-contract-gate:
+    build: .
+    environment:
+      API_CONTRACT_GATE_DB_PATH: /app/data/api-contract-gate.db
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+    ports:
+      - "${API_CONTRACT_GATE_PORT:-3000}:3000"
+    volumes:
+      - contract-gate-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  contract-gate-data:

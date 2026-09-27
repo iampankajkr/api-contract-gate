@@ -1,0 +1,13 @@
+.git
+.worktrees
+.next
+node_modules
+data
+coverage
+playwright-report
+test-results
+*.tsbuildinfo
+.env*
+Dockerfile*
+docker-compose*.yml
+docs
