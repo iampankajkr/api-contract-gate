@@ -6,6 +6,9 @@ It demonstrates a simple idea: a Jira status should eventually move to **Ready f
 
 ![API Contract Gate product workflow](./api-contract-gate-workflow.png)
 
+[Explore the interactive product workflow](./api-contract-gate-flow.html) to trace
+the implemented local-first path, the failure loop, and the planned CI/Jira gate.
+
 ## What the MVP proves
 
 - Infer a JSON Schema Draft 2020-12 contract from expected JSON.

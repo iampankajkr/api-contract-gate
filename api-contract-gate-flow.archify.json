@@ -1,0 +1,68 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "API Contract Gate — Product Workflow",
+    "locale": "en",
+    "animation": "none",
+    "quality_profile": "showcase",
+    "output": "api-contract-gate-flow.html"
+  },
+  "lanes": [
+    { "id": "product", "label": "Product + Frontend Evidence" },
+    { "id": "gate", "label": "API Contract Gate · V1" },
+    { "id": "future", "label": "Future Team Automation" },
+    { "id": "backend", "label": "Backend Developer + API" },
+    { "id": "failures", "label": "Fix + Retry", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "agree", "label": "Agree", "fromCol": 0, "toCol": 2 },
+    { "id": "build", "label": "Build", "fromCol": 3, "toCol": 3 },
+    { "id": "verify", "label": "Verify", "fromCol": 4, "toCol": 5, "variant": "emphasis" }
+  ],
+  "groups": [
+    { "id": "local_first", "label": "Implemented local-first flow", "lane": "gate", "fromCol": 0, "toCol": 5, "variant": "emphasis" },
+    { "id": "jira_future", "label": "Planned trusted gate", "lane": "future", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "expected_payload",
+    "schema_preview",
+    "approved_revision",
+    "api_implementation",
+    "run_validation",
+    "validate_response",
+    "pass_report"
+  ],
+  "semanticChecks": {
+    "allowedRoots": ["expected_payload", "trusted_runner"],
+    "allowedTerminals": ["pass_report", "jira_gate"],
+    "requiredPaths": [
+      { "from": "expected_payload", "to": "pass_report" },
+      { "from": "mismatch_report", "to": "run_validation" },
+      { "from": "trusted_runner", "to": "jira_gate" }
+    ]
+  },
+  "nodes": [
+    { "id": "expected_payload", "lane": "product", "col": 0, "width": 132, "type": "frontend", "label": "Expected JSON", "sublabel": "UI response shape", "tag": "input" },
+    { "id": "schema_preview", "lane": "gate", "col": 1, "width": 180, "type": "backend", "label": "Infer + Preview Schema", "sublabel": "JSON Schema 2020-12" },
+    { "id": "approved_revision", "lane": "gate", "col": 2, "width": 184, "type": "database", "label": "Save Approved Revision", "sublabel": "immutable revision + SHA-256", "tag": "SQLite" },
+    { "id": "api_implementation", "lane": "backend", "col": 3, "width": 176, "type": "backend", "label": "Implement API", "sublabel": "local · staging · private APIs" },
+    { "id": "run_validation", "lane": "gate", "col": 4, "width": 148, "type": "frontend", "label": "Run Validation", "sublabel": "revision + target URL" },
+    { "id": "validate_response", "lane": "gate", "col": 5, "width": 180, "type": "security", "label": "Execute Contract Check", "sublabel": "one request · timeout · no redirects", "tag": "Ajv" },
+    { "id": "pass_report", "lane": "product", "col": 5, "width": 156, "type": "database", "label": "Stable Pass Report", "sublabel": "revision · hash · URL · time", "tag": "implemented" },
+    { "id": "mismatch_report", "lane": "failures", "col": 3, "width": 170, "type": "security", "label": "Mismatch → Fix API", "sublabel": "path · expected · actual · rerun", "tag": "blocked" },
+    { "id": "trusted_runner", "lane": "future", "col": 4, "width": 210, "type": "cloud", "label": "Trusted CI / Network Runner", "sublabel": "reuses the same validation core", "tag": "planned" },
+    { "id": "jira_gate", "lane": "future", "col": 5, "width": 160, "type": "external", "label": "Jira Workflow Gate", "sublabel": "move to Ready for Frontend", "tag": "planned" }
+  ],
+  "edges": [
+    { "from": "expected_payload", "to": "schema_preview", "label": "infer", "role": "main" },
+    { "from": "schema_preview", "to": "approved_revision", "label": "review + approve", "role": "main", "variant": "emphasis" },
+    { "from": "approved_revision", "to": "api_implementation", "label": "contract v1", "role": "main" },
+    { "from": "api_implementation", "to": "run_validation", "label": "target URL", "role": "main" },
+    { "from": "run_validation", "to": "validate_response", "label": "one bounded request", "role": "main", "variant": "emphasis" },
+    { "from": "validate_response", "to": "pass_report", "label": "pass", "role": "main", "variant": "emphasis" },
+    { "from": "validate_response", "to": "mismatch_report", "label": "contract / HTTP / network / parse failure", "role": "error", "variant": "security" },
+    { "from": "mismatch_report", "to": "api_implementation", "label": "fix API", "role": "return", "variant": "dashed" },
+    { "from": "trusted_runner", "to": "jira_gate", "label": "verified pass attestation", "role": "async", "variant": "dashed" }
+  ]
+}
