@@ -12,6 +12,15 @@ function errorResponse(code: string, message: string, status: number) {
   return NextResponse.json({ error: { code, message } }, { status });
 }
 
+function builtInSampleUrl(mode: "broken" | "corrected"): string {
+  const origin = (
+    process.env.API_CONTRACT_GATE_INTERNAL_ORIGIN ??
+    `http://127.0.0.1:${process.env.PORT ?? "3000"}`
+  ).replace(/\/$/, "");
+
+  return `${origin}/api/sample/orders/ORD-1001?mode=${mode}`;
+}
+
 export async function POST(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const contract = getContract(id);
@@ -22,8 +31,18 @@ export async function POST(request: Request, context: RouteContext) {
 
   let targetUrl: string;
   try {
-    const body = (await request.json()) as { targetUrl?: unknown };
-    targetUrl = typeof body.targetUrl === "string" ? body.targetUrl.trim() : "";
+    const body = (await request.json()) as {
+      targetUrl?: unknown;
+      sampleMode?: unknown;
+    };
+    const requestedUrl =
+      typeof body.targetUrl === "string" ? body.targetUrl.trim() : "";
+    const sampleMode =
+      body.sampleMode === "broken" || body.sampleMode === "corrected"
+        ? body.sampleMode
+        : null;
+
+    targetUrl = sampleMode ? builtInSampleUrl(sampleMode) : requestedUrl;
   } catch {
     return errorResponse("INVALID_REQUEST", "Request body must be valid JSON", 400);
   }

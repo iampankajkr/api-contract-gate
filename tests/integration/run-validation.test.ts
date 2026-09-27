@@ -102,6 +102,57 @@ describe("runValidation", () => {
     expect(outcome.status).toBe("network_failed");
   });
 
+  test("classifies_body_stream_timeouts_as_network_failed", async () => {
+    const fetchImpl = vi.fn(
+      (_input: URL | RequestInfo, init?: RequestInit) => {
+        const body = new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => {
+              controller.error(init.signal?.reason);
+            });
+          },
+        });
+        return Promise.resolve(
+          new Response(body, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+    );
+
+    const outcome = await runValidation({
+      targetUrl: "https://api.example.test/orders/ORD-1001",
+      schema,
+      timeoutMs: 5,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+
+    expect(outcome.status).toBe("network_failed");
+    expect(outcome.httpStatus).toBe(200);
+  });
+
+  test("disables_automatic_redirect_following", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://other.example.test/orders/ORD-1001" },
+      }),
+    );
+
+    const outcome = await runValidation({
+      targetUrl: "https://api.example.test/orders/ORD-1001",
+      schema,
+      fetchImpl,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ redirect: "manual" }),
+    );
+    expect(outcome).toMatchObject({ status: "http_failed", httpStatus: 302 });
+  });
+
   test("rejects_non_http_urls_before_fetching", async () => {
     const fetchImpl = vi.fn();
 

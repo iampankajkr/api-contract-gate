@@ -49,8 +49,16 @@ describe("ReportView", () => {
               path: "/customer/email",
               keyword: "required",
               message: "must have required property 'email'",
+              expected: "property to be present",
+              actual: "missing",
             },
-            { path: "/total", keyword: "type", message: "must be number" },
+            {
+              path: "/total",
+              keyword: "type",
+              message: "must be number",
+              expected: "number",
+              actual: "string",
+            },
           ],
         })}
       />,
@@ -60,6 +68,7 @@ describe("ReportView", () => {
     expect(screen.getByText("/customer/email")).toBeInTheDocument();
     expect(screen.getByText("/total")).toBeInTheDocument();
     expect(screen.getByText("must be number")).toBeInTheDocument();
+    expect(screen.getByText("Expected number · received string")).toBeInTheDocument();
   });
 
   test.each([

@@ -66,6 +66,7 @@ export async function runValidation({
   try {
     response = await fetchImpl(url, {
       headers: { accept: "application/json" },
+      redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
@@ -76,9 +77,16 @@ export async function runValidation({
     return outcome("http_failed", startedAt, response.status);
   }
 
+  let responseText: string;
+  try {
+    responseText = await response.text();
+  } catch {
+    return outcome("network_failed", startedAt, response.status);
+  }
+
   let body: unknown;
   try {
-    body = await response.json();
+    body = JSON.parse(responseText) as unknown;
   } catch {
     return outcome("parse_failed", startedAt, response.status);
   }

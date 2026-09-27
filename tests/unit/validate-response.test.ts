@@ -40,21 +40,27 @@ describe("validateResponse", () => {
     expect(result.valid).toBe(false);
     expect(result.mismatches).toEqual(
       expect.arrayContaining([
-        {
+        expect.objectContaining({
           path: "/customer/email",
           keyword: "required",
           message: "must have required property 'email'",
-        },
-        {
+          expected: "property to be present",
+          actual: "missing",
+        }),
+        expect.objectContaining({
           path: "/total",
           keyword: "type",
           message: "must be number",
-        },
-        {
+          expected: "number",
+          actual: "string",
+        }),
+        expect.objectContaining({
           path: "/items/0/quantity",
           keyword: "type",
           message: "must be integer",
-        },
+          expected: "integer",
+          actual: "string",
+        }),
       ]),
     );
   });

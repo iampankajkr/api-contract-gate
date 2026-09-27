@@ -11,6 +11,7 @@ function sampleUrl(mode: "broken" | "corrected"): string {
 export function ValidationRunner({ contractId }: { contractId: string }) {
   const router = useRouter();
   const [targetUrl, setTargetUrl] = useState("http://localhost:3000/api/sample/orders/ORD-1001?mode=broken");
+  const [sampleMode, setSampleMode] = useState<"broken" | "corrected" | null>("broken");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,7 +26,7 @@ export function ValidationRunner({ contractId }: { contractId: string }) {
       const response = await fetch(`/api/contracts/${contractId}/validate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ targetUrl }),
+        body: JSON.stringify({ targetUrl, sampleMode }),
       });
       const body = (await response.json()) as {
         reportUrl?: string;
@@ -62,11 +63,25 @@ export function ValidationRunner({ contractId }: { contractId: string }) {
       </p>
 
       <div className="sample-buttons">
-        <button className="sample-button sample-broken" onClick={() => setTargetUrl(sampleUrl("broken"))} type="button">
+        <button
+          className="sample-button sample-broken"
+          onClick={() => {
+            setTargetUrl(sampleUrl("broken"));
+            setSampleMode("broken");
+          }}
+          type="button"
+        >
           <span>Broken sample</span>
           <small>3 expected mismatches</small>
         </button>
-        <button className="sample-button sample-corrected" onClick={() => setTargetUrl(sampleUrl("corrected"))} type="button">
+        <button
+          className="sample-button sample-corrected"
+          onClick={() => {
+            setTargetUrl(sampleUrl("corrected"));
+            setSampleMode("corrected");
+          }}
+          type="button"
+        >
           <span>Corrected sample</span>
           <small>Expected to pass</small>
         </button>
@@ -76,7 +91,10 @@ export function ValidationRunner({ contractId }: { contractId: string }) {
         <span className="field-label">Target URL</span>
         <input
           aria-label="Target URL"
-          onChange={(event) => setTargetUrl(event.target.value)}
+          onChange={(event) => {
+            setTargetUrl(event.target.value);
+            setSampleMode(null);
+          }}
           required
           value={targetUrl}
         />

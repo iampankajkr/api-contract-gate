@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { hashSchema } from "@/core/contracts/hash-schema";
 import type { JsonSchema } from "@/core/contracts/types";
@@ -31,5 +31,25 @@ describe("hashSchema", () => {
     const numberSchema: JsonSchema = { type: "number" };
 
     expect(hashSchema(stringSchema)).not.toBe(hashSchema(numberSchema));
+  });
+
+  test("hash_does_not_depend_on_the_runtime_locale_comparator", () => {
+    const first = {
+      type: "object",
+      properties: { z: { type: "string" }, ä: { type: "number" } },
+    } satisfies JsonSchema;
+    const reordered = {
+      properties: { ä: { type: "number" }, z: { type: "string" } },
+      type: "object",
+    } satisfies JsonSchema;
+    const localeCompare = vi
+      .spyOn(String.prototype, "localeCompare")
+      .mockReturnValue(0);
+
+    try {
+      expect(hashSchema(first)).toBe(hashSchema(reordered));
+    } finally {
+      localeCompare.mockRestore();
+    }
   });
 });

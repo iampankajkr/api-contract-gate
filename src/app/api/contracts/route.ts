@@ -25,7 +25,19 @@ export async function POST(request: Request) {
   let body: CreateContractBody;
 
   try {
-    body = (await request.json()) as CreateContractBody;
+    const decoded: unknown = await request.json();
+    if (
+      decoded === null ||
+      typeof decoded !== "object" ||
+      Array.isArray(decoded)
+    ) {
+      return errorResponse(
+        "INVALID_REQUEST",
+        "Request body must be a JSON object",
+        400,
+      );
+    }
+    body = decoded as CreateContractBody;
   } catch {
     return errorResponse("INVALID_REQUEST", "Request body must be valid JSON", 400);
   }

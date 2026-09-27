@@ -21,7 +21,12 @@ export function MismatchList({
             <span className="mismatch-index">{String(index + 1).padStart(2, "0")}</span>
             <code>{mismatch.path}</code>
             <span className="keyword-chip">{mismatch.keyword}</span>
-            <p>{mismatch.message}</p>
+            <div className="mismatch-message">
+              <p>{mismatch.message}</p>
+              <small>
+                Expected {mismatch.expected} · received {mismatch.actual}
+              </small>
+            </div>
           </div>
         ))}
       </div>

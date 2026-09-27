@@ -22,6 +22,7 @@ test("creates a contract and proves the broken-to-passing workflow", async ({
   await expect(page.getByText("/customer/email")).toBeVisible();
   await expect(page.getByText("/total", { exact: true })).toBeVisible();
   await expect(page.getByText("/items/0/quantity")).toBeVisible();
+  await expect(page.getByText("Expected number · received string")).toBeVisible();
 
   await page.getByRole("link", { name: "Back to contract" }).click();
   await page.getByRole("button", { name: "Corrected sample" }).click();

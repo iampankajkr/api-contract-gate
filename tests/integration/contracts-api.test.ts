@@ -12,6 +12,23 @@ import { GET as listContracts, POST as createContract } from "@/app/api/contract
 describe("contract API", () => {
   let directory: string;
 
+  async function createValidContract(name: string, ticketReference?: string) {
+    return createContract(
+      new Request("http://localhost/api/contracts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name,
+          ticketReference,
+          expectedJsonText: JSON.stringify({
+            orderId: "ORD-1001",
+            total: 129.97,
+          }),
+        }),
+      }),
+    );
+  }
+
   beforeAll(() => {
     directory = mkdtempSync(join(tmpdir(), "api-contract-gate-api-"));
     process.env.API_CONTRACT_GATE_DB_PATH = join(directory, "api.db");
@@ -24,20 +41,7 @@ describe("contract API", () => {
   });
 
   test("creates_a_contract_with_a_hashed_first_revision", async () => {
-    const response = await createContract(
-      new Request("http://localhost/api/contracts", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: "Order Details API",
-          ticketReference: "DEMO-101",
-          expectedJsonText: JSON.stringify({
-            orderId: "ORD-1001",
-            total: 129.97,
-          }),
-        }),
-      }),
-    );
+    const response = await createValidContract("Order Details API", "DEMO-101");
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -79,6 +83,7 @@ describe("contract API", () => {
   );
 
   test("lists_created_contracts", async () => {
+    await createValidContract("List-owned contract", "LIST-101");
     const response = await listContracts();
     const body = await response.json();
 
@@ -86,8 +91,8 @@ describe("contract API", () => {
     expect(body.contracts).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          name: "Order Details API",
-          ticketReference: "DEMO-101",
+          name: "List-owned contract",
+          ticketReference: "LIST-101",
           currentRevisionNumber: 1,
         }),
       ]),
@@ -95,9 +100,9 @@ describe("contract API", () => {
   });
 
   test("returns_a_contract_by_id_and_404_for_unknown_ids", async () => {
-    const listResponse = await listContracts();
-    const listBody = await listResponse.json();
-    const id = listBody.contracts[0].id as string;
+    const createResponse = await createValidContract("Lookup-owned contract");
+    const created = await createResponse.json();
+    const id = created.id as string;
 
     const found = await getContractById(new Request("http://localhost"), {
       params: Promise.resolve({ id }),
@@ -113,6 +118,24 @@ describe("contract API", () => {
       error: {
         code: "CONTRACT_NOT_FOUND",
         message: "Contract not found",
+      },
+    });
+  });
+
+  test("rejects_a_null_request_body_as_invalid", async () => {
+    const response = await createContract(
+      new Request("http://localhost/api/contracts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "null",
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: "INVALID_REQUEST",
+        message: "Request body must be a JSON object",
       },
     });
   });

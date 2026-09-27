@@ -66,6 +66,11 @@ If port 3000 is already occupied:
 API_CONTRACT_GATE_PORT=3100 docker compose up --build
 ```
 
+The browser may use a different host port, but built-in samples are resolved
+inside the server on its internal port. For unusual proxy or container setups,
+set `API_CONTRACT_GATE_INTERNAL_ORIGIN` to an origin the application server can
+use to reach itself.
+
 ## Architecture
 
 | Layer | Responsibility |

@@ -34,6 +34,8 @@ export interface ValidationMismatch {
   path: string;
   keyword: string;
   message: string;
+  expected: string;
+  actual: string;
 }
 
 export interface ContractRevision {

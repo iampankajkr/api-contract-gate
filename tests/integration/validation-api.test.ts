@@ -27,11 +27,17 @@ describe("validation API", () => {
 
     server = createServer((request, response) => {
       response.setHeader("content-type", "application/json");
-      if (request.url === "/broken") {
+      if (
+        request.url === "/broken" ||
+        request.url === "/api/sample/orders/ORD-1001?mode=broken"
+      ) {
         response.end(JSON.stringify(brokenOrder));
         return;
       }
-      if (request.url === "/corrected") {
+      if (
+        request.url === "/corrected" ||
+        request.url === "/api/sample/orders/ORD-1001?mode=corrected"
+      ) {
         response.end(JSON.stringify(correctedOrder));
         return;
       }
@@ -67,12 +73,16 @@ describe("validation API", () => {
     });
   }
 
-  async function run(contractId: string, targetUrl: string) {
+  async function run(
+    contractId: string,
+    targetUrl: string,
+    sampleMode?: "broken" | "corrected",
+  ) {
     return validateContract(
       new Request(`http://localhost/api/contracts/${contractId}/validate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ targetUrl }),
+        body: JSON.stringify({ targetUrl, sampleMode }),
       }),
       { params: Promise.resolve({ id: contractId }) },
     );
@@ -132,6 +142,31 @@ describe("validation API", () => {
       },
     });
     expect(missing.status).toBe(404);
+  });
+
+  test("resolves_built_in_samples_from_the_server_origin", async () => {
+    const contract = newOrderContract();
+    process.env.API_CONTRACT_GATE_INTERNAL_ORIGIN = baseUrl;
+
+    try {
+      const response = await run(
+        contract.id,
+        "http://browser-host:3100/api/sample/orders/ORD-1001?mode=corrected",
+        "corrected",
+      );
+      const { runId } = await response.json();
+      const reportResponse = await getRun(new Request("http://localhost"), {
+        params: Promise.resolve({ id: runId }),
+      });
+
+      expect(response.status).toBe(201);
+      await expect(reportResponse.json()).resolves.toMatchObject({
+        status: "passed",
+        targetUrl: `${baseUrl}/api/sample/orders/ORD-1001?mode=corrected`,
+      });
+    } finally {
+      delete process.env.API_CONTRACT_GATE_INTERNAL_ORIGIN;
+    }
   });
 
   test("marks_a_run_non_current_after_a_new_revision_is_created", async () => {
