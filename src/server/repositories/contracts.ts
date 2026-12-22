@@ -8,6 +8,7 @@ import type {
   CreateContractInput,
   JsonSchema,
   JsonValue,
+  ValidationStatus,
 } from "@/core/contracts/types";
 import { getDatabase, type AppDatabase } from "@/server/db";
 
@@ -201,12 +202,28 @@ export function getContract(
   return row ? mapContract(row) : null;
 }
 
+interface ContractListRow extends ContractRow {
+  lastRunStatus: ValidationStatus | null;
+  lastRunAt: string | null;
+}
+
 export function listContracts(
   database: AppDatabase = getDatabase(),
 ): ContractSummary[] {
   const rows = database
-    .prepare(`${CONTRACT_SELECT} ORDER BY contracts.updated_at DESC, contracts.id ASC`)
-    .all() as ContractRow[];
+    .prepare(
+      `SELECT listed.*, runs.status AS lastRunStatus, runs.created_at AS lastRunAt
+       FROM (${CONTRACT_SELECT}) AS listed
+       LEFT JOIN validation_runs AS runs ON runs.rowid = (
+         SELECT latest.rowid FROM validation_runs AS latest
+         WHERE latest.contract_id = listed.id
+           AND latest.revision_id = listed.revisionId
+         ORDER BY latest.created_at DESC, latest.rowid DESC
+         LIMIT 1
+       )
+       ORDER BY listed.updatedAt DESC, listed.id ASC`,
+    )
+    .all() as ContractListRow[];
 
   return rows.map((row) => ({
     id: row.id,
@@ -216,5 +233,23 @@ export function listContracts(
     updatedAt: row.updatedAt,
     currentRevisionNumber: row.revision,
     currentSchemaHash: row.schemaHash,
+    lastRun:
+      row.lastRunStatus && row.lastRunAt
+        ? { status: row.lastRunStatus, createdAt: row.lastRunAt }
+        : null,
   }));
+}
+
+/** Removes a contract with its revisions and reports. Returns false if absent. */
+export function deleteContract(
+  id: string,
+  database: AppDatabase = getDatabase(),
+): boolean {
+  const remove = database.transaction(() => {
+    database.prepare("DELETE FROM validation_runs WHERE contract_id = ?").run(id);
+    return (
+      database.prepare("DELETE FROM contracts WHERE id = ?").run(id).changes > 0
+    );
+  });
+  return remove.immediate();
 }

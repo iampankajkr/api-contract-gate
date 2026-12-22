@@ -5,18 +5,23 @@ interface JsonInputProps {
 
 export function JsonInput({ value, onChange }: JsonInputProps) {
   return (
-    <label className="field-group">
-      <span className="field-label">Expected JSON</span>
-      <span className="field-help">
-        Paste the exact response shape the frontend has agreed to consume.
+    <div className="field-group">
+      <label className="field-label" htmlFor="expected-json">
+        Example response
+      </label>
+      <span className="field-help" id="expected-json-help">
+        Paste the JSON body the API should return. Field names and types become
+        the contract. The values themselves are not compared.
       </span>
       <textarea
-        aria-label="Expected JSON"
+        aria-describedby="expected-json-help"
         className="json-editor"
+        id="expected-json"
         onChange={(event) => onChange(event.target.value)}
+        placeholder={'{\n  "id": 1,\n  "name": "Example"\n}'}
         spellCheck={false}
         value={value}
       />
-    </label>
+    </div>
   );
 }

@@ -1,110 +1,147 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { type FormEvent, useState } from "react";
 
-function sampleUrl(mode: "broken" | "corrected"): string {
-  const origin = typeof window === "undefined" ? "http://localhost:3000" : window.location.origin;
-  return `${origin}/api/sample/orders/ORD-1001?mode=${mode}`;
+import { parseHeaderLines } from "@/core/http/request-headers";
+
+type SampleMode = "broken" | "corrected";
+
+interface ValidationRunnerProps {
+  contractId: string;
+  lastTargetUrl?: string;
+  /** Only the order example matches the built-in sample API. */
+  showSamples: boolean;
 }
 
-export function ValidationRunner({ contractId }: { contractId: string }) {
+export function ValidationRunner({
+  contractId,
+  lastTargetUrl = "",
+  showSamples,
+}: ValidationRunnerProps) {
   const router = useRouter();
-  const [targetUrl, setTargetUrl] = useState("http://localhost:3000/api/sample/orders/ORD-1001?mode=broken");
-  const [sampleMode, setSampleMode] = useState<"broken" | "corrected" | null>("broken");
+  const [targetUrl, setTargetUrl] = useState(lastTargetUrl);
+  const [headerText, setHeaderText] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function run(event: FormEvent) {
-    event.preventDefault();
+  async function run(target: { sampleMode: SampleMode } | { targetUrl: string }) {
     if (running) return;
-
-    setRunning(true);
     setError(null);
 
     try {
+      const headers = "targetUrl" in target ? parseHeaderLines(headerText) : {};
+      setRunning(true);
       const response = await fetch(`/api/contracts/${contractId}/validate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ targetUrl, sampleMode }),
+        body: JSON.stringify({ ...target, headers }),
       });
       const body = (await response.json()) as {
         reportUrl?: string;
         error?: { message?: string };
       };
-
       if (!response.ok || !body.reportUrl) {
-        throw new Error(body.error?.message ?? "Validation could not be completed");
+        throw new Error(body.error?.message ?? "The check did not finish.");
       }
 
       router.push(body.reportUrl);
+      router.refresh();
     } catch (runError) {
       setError(
-        runError instanceof Error
-          ? runError.message
-          : "Validation could not be completed",
+        runError instanceof TypeError
+          ? "The app did not answer. Check that it is still running."
+          : runError instanceof Error
+            ? runError.message
+            : "The check did not finish.",
       );
       setRunning(false);
     }
   }
 
   return (
-    <form className="runner-card" onSubmit={run}>
-      <div className="section-heading-row">
-        <div>
-          <p className="eyebrow">Run the gate</p>
-          <h2>Validate an endpoint</h2>
-        </div>
-        <span className="runner-state">Ready</span>
-      </div>
+    <section aria-labelledby="runner-title" className="card">
+      <h2 id="runner-title">Check an endpoint</h2>
       <p className="section-copy">
-        The request runs once from this local service. No retries, uploaded screenshots,
-        or manually edited proof.
+        Sends one GET request from this machine, so localhost and private
+        addresses work.
       </p>
 
-      <div className="sample-buttons">
+      <form
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          void run({ targetUrl });
+        }}
+      >
+        <div className="field-group">
+          <label className="field-label" htmlFor="target-url">URL</label>
+          <input
+            autoComplete="off"
+            id="target-url"
+            onChange={(event) => setTargetUrl(event.target.value)}
+            placeholder="http://localhost:8080/orders/1001"
+            required
+            spellCheck={false}
+            value={targetUrl}
+          />
+        </div>
+
+        <details className="header-details">
+          <summary>Request headers</summary>
+          <div className="field-group">
+            <label className="field-label" htmlFor="request-headers">
+              One header per line
+            </label>
+            <textarea
+              autoComplete="off"
+              className="header-editor"
+              id="request-headers"
+              onChange={(event) => setHeaderText(event.target.value)}
+              placeholder="Authorization: Bearer …"
+              spellCheck={false}
+              value={headerText}
+            />
+            <span className="field-help">
+              Values are used for this check and never saved. The report lists
+              header names only.
+            </span>
+          </div>
+        </details>
+
+        {error ? <div className="error-banner" role="alert">{error}</div> : null}
+
         <button
-          className="sample-button sample-broken"
-          onClick={() => {
-            setTargetUrl(sampleUrl("broken"));
-            setSampleMode("broken");
-          }}
-          type="button"
+          className="button button-primary run-button"
+          disabled={running}
+          type="submit"
         >
-          <span>Broken sample</span>
-          <small>3 expected mismatches</small>
+          {running ? "Checking…" : "Run check"}
         </button>
-        <button
-          className="sample-button sample-corrected"
-          onClick={() => {
-            setTargetUrl(sampleUrl("corrected"));
-            setSampleMode("corrected");
-          }}
-          type="button"
-        >
-          <span>Corrected sample</span>
-          <small>Expected to pass</small>
-        </button>
-      </div>
+      </form>
 
-      <label className="field-group">
-        <span className="field-label">Target URL</span>
-        <input
-          aria-label="Target URL"
-          onChange={(event) => {
-            setTargetUrl(event.target.value);
-            setSampleMode(null);
-          }}
-          required
-          value={targetUrl}
-        />
-      </label>
-
-      {error ? <div className="error-banner" role="alert">{error}</div> : null}
-
-      <button className="button button-primary run-button" disabled={running} type="submit">
-        {running ? "Running validation…" : "Run Validation"}
-      </button>
-    </form>
+      {showSamples ? (
+        <div className="samples">
+          <p className="field-label">Or try the built-in sample API</p>
+          <div className="sample-buttons">
+            <button
+              className="button button-secondary"
+              disabled={running}
+              onClick={() => void run({ sampleMode: "broken" })}
+              type="button"
+            >
+              Run broken sample
+            </button>
+            <button
+              className="button button-secondary"
+              disabled={running}
+              onClick={() => void run({ sampleMode: "corrected" })}
+              type="button"
+            >
+              Run corrected sample
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }

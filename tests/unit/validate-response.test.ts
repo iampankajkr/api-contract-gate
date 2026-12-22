@@ -68,6 +68,22 @@ describe("validateResponse", () => {
   test("passes_a_corrected_payload", () => {
     const result = validateResponse(inferSchema(expectedOrder), expectedOrder);
 
-    expect(result).toEqual({ valid: true, mismatches: [] });
+    expect(result).toMatchObject({ valid: true, mismatches: [] });
+  });
+
+  test("reports_missing_fields_that_share_a_name_with_object_built_ins", () => {
+    const result = validateResponse(inferSchema({ constructor: "x" }), {});
+
+    expect(result.mismatches.map(({ path }) => path)).toEqual(["/constructor"]);
+  });
+
+  test("keeps_the_first_mismatches_and_counts_the_rest", () => {
+    const result = validateResponse(
+      inferSchema(["text"]),
+      Array.from({ length: 5_000 }, () => 1),
+    );
+
+    expect(result.mismatches).toHaveLength(100);
+    expect(result.mismatchCount).toBe(5_000);
   });
 });

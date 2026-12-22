@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
 
-import { runValidation } from "@/core/validation/run-validation";
+import { checkHeaders, InvalidHeaderError } from "@/core/http/request-headers";
+import {
+  InvalidTargetUrlError,
+  runValidation,
+  type RunOutcome,
+} from "@/core/validation/run-validation";
+import { ApiError, readJsonObject, respond } from "@/server/api";
 import { getContract } from "@/server/repositories/contracts";
 import { saveValidationRun } from "@/server/repositories/runs";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
-}
-
-function errorResponse(code: string, message: string, status: number) {
-  return NextResponse.json({ error: { code, message } }, { status });
 }
 
 function builtInSampleUrl(mode: "broken" | "corrected"): string {
@@ -21,59 +23,76 @@ function builtInSampleUrl(mode: "broken" | "corrected"): string {
   return `${origin}/api/sample/orders/ORD-1001?mode=${mode}`;
 }
 
-export async function POST(request: Request, context: RouteContext) {
-  const { id } = await context.params;
-  const contract = getContract(id);
+/** Inside a container, localhost is the container and not the user's machine. */
+function explainContainerLocalhost(
+  outcome: RunOutcome,
+  targetUrl: string,
+): string | null {
+  const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(
+    new URL(targetUrl).hostname,
+  );
+  return process.env.API_CONTRACT_GATE_CONTAINER === "1" &&
+    outcome.status === "network_failed" &&
+    isLoopback
+    ? "The app runs in a container, where localhost is the container itself. To reach an API on your machine, use host.docker.internal in place of localhost."
+    : outcome.detail;
+}
 
-  if (!contract) {
-    return errorResponse("CONTRACT_NOT_FOUND", "Contract not found", 404);
-  }
+export function POST(request: Request, context: RouteContext) {
+  return respond(async () => {
+    const { id } = await context.params;
+    const contract = getContract(id);
+    if (!contract) {
+      throw new ApiError("CONTRACT_NOT_FOUND", "Contract not found", 404);
+    }
 
-  let targetUrl: string;
-  try {
-    const body = (await request.json()) as {
-      targetUrl?: unknown;
-      sampleMode?: unknown;
-    };
-    const requestedUrl =
-      typeof body.targetUrl === "string" ? body.targetUrl.trim() : "";
-    const sampleMode =
+    const body = await readJsonObject(request);
+    const targetUrl =
       body.sampleMode === "broken" || body.sampleMode === "corrected"
-        ? body.sampleMode
-        : null;
+        ? builtInSampleUrl(body.sampleMode)
+        : typeof body.targetUrl === "string"
+          ? body.targetUrl.trim()
+          : "";
+    if (!targetUrl) {
+      throw new ApiError("INVALID_TARGET_URL", "Enter the URL to check.", 400);
+    }
 
-    targetUrl = sampleMode ? builtInSampleUrl(sampleMode) : requestedUrl;
-  } catch {
-    return errorResponse("INVALID_REQUEST", "Request body must be valid JSON", 400);
-  }
+    let headers: Record<string, string>;
+    let outcome: RunOutcome;
+    try {
+      headers = checkHeaders(body.headers);
+      outcome = await runValidation({
+        targetUrl,
+        headers,
+        schema: contract.currentRevision.schema,
+      });
+    } catch (error) {
+      if (error instanceof InvalidTargetUrlError) {
+        throw new ApiError("INVALID_TARGET_URL", error.message, 400);
+      }
+      if (error instanceof InvalidHeaderError) {
+        throw new ApiError("INVALID_HEADERS", error.message, 400);
+      }
+      throw error;
+    }
 
-  if (!targetUrl) {
-    return errorResponse("INVALID_TARGET_URL", "Target URL is required", 400);
-  }
-
-  try {
-    const result = await runValidation({
-      targetUrl,
-      schema: contract.currentRevision.schema,
-    });
     const run = saveValidationRun({
+      ...outcome,
       contractId: contract.id,
       revisionId: contract.currentRevision.id,
       targetUrl,
-      status: result.status,
-      httpStatus: result.httpStatus,
-      durationMs: result.durationMs,
-      mismatches: result.mismatches,
+      detail: explainContainerLocalhost(outcome, targetUrl),
+      headerNames: Object.keys(headers),
     });
 
     return NextResponse.json(
-      { runId: run.id, reportUrl: `/runs/${run.id}` },
+      {
+        runId: run.id,
+        status: run.status,
+        mismatchCount: run.mismatchCount,
+        reportUrl: `/runs/${run.id}`,
+      },
       { status: 201 },
     );
-  } catch (error) {
-    if (error instanceof Error && error.message.includes("http or https")) {
-      return errorResponse("INVALID_TARGET_URL", error.message, 400);
-    }
-    throw error;
-  }
+  });
 }

@@ -1,86 +1,108 @@
 import Link from "next/link";
 
+import { formatTime } from "@/components/format";
 import { MismatchList } from "@/components/mismatch-list";
 import { StatusBadge } from "@/components/status-badge";
-import type { ValidationRunWithContract } from "@/core/contracts/types";
+import type {
+  ValidationRunWithContract,
+  ValidationStatus,
+} from "@/core/contracts/types";
 
-function statusExplanation(run: ValidationRunWithContract): string {
-  switch (run.status) {
-    case "passed":
-      return "The response satisfies every rule in the approved contract.";
-    case "contract_failed":
-      return "The endpoint responded with JSON, but the response does not match the approved contract.";
-    case "http_failed":
-      return `The endpoint returned HTTP ${run.httpStatus ?? "error"}.`;
-    case "network_failed":
-      return "The endpoint could not be reached or timed out.";
-    case "parse_failed":
-      return "The response body was not valid JSON.";
-  }
-}
+const summaries: Record<ValidationStatus, { title: string; copy: string }> = {
+  passed: {
+    title: "The API matches the contract",
+    copy: "Every required field is present and has the right type.",
+  },
+  contract_failed: {
+    title: "The API does not match the contract",
+    copy: "The endpoint returned JSON, but some fields are missing or have the wrong type.",
+  },
+  http_failed: {
+    title: "The API did not return a success status",
+    copy: "Only a successful (2xx) response can be checked against the contract.",
+  },
+  network_failed: {
+    title: "The API could not be reached",
+    copy: "The endpoint did not answer or took too long.",
+  },
+  parse_failed: {
+    title: "The API did not return JSON",
+    copy: "The response body is not valid JSON.",
+  },
+  too_large: {
+    title: "The response is too large to check",
+    copy: "The response passed the size limit.",
+  },
+};
 
 export function ReportView({ run }: { run: ValidationRunWithContract }) {
-  const passed = run.status === "passed";
+  const { title, copy } = summaries[run.status];
 
   return (
-    <div className="report-layout">
+    <div className="stack">
       {!run.isCurrent ? (
-        <div className="stale-warning" role="alert">
-          <strong>This result is from an older contract revision.</strong>
-          <span>Run validation again before treating it as current evidence.</span>
+        <div className="notice" role="note">
+          <strong>The contract has changed since this check.</strong> This report
+          is for revision {run.revisionNumber}. Run the check again to test the
+          current revision.
         </div>
       ) : null}
 
-      <section className={`report-hero ${passed ? "report-passed" : "report-failed"}`}>
-        <div>
-          <p className="eyebrow">Validation report</p>
-          <h1>{passed ? "Contract satisfied." : "Gate not cleared."}</h1>
-          <p>{statusExplanation(run)}</p>
-        </div>
-        <div className="report-status-stack">
-          <StatusBadge status={run.status} />
-          <span>{run.durationMs} ms</span>
-        </div>
+      <section
+        className={`report-hero ${run.status === "passed" ? "report-passed" : "report-failed"}`}
+      >
+        <StatusBadge status={run.status} />
+        <h1>{title}</h1>
+        <p>{run.detail ?? copy}</p>
       </section>
 
-      <section className="report-section evidence-grid">
-        <div className="evidence-item evidence-wide">
-          <span>Target endpoint</span>
-          <code>{run.targetUrl}</code>
-        </div>
-        <div className="evidence-item">
-          <span>Contract</span>
-          <Link href={`/contracts/${run.contractId}`}>{run.contractName}</Link>
-        </div>
-        <div className="evidence-item">
-          <span>Revision</span>
-          <strong>Revision {run.revisionNumber}</strong>
-        </div>
-        <div className="evidence-item evidence-wide">
-          <span>Schema SHA-256</span>
-          <code className="hash-value">{run.schemaHash}</code>
-        </div>
-        <div className="evidence-item">
-          <span>HTTP status</span>
-          <strong>{run.httpStatus ?? "Not available"}</strong>
-        </div>
-        <div className="evidence-item">
-          <span>Recorded</span>
-          <strong>{new Date(run.createdAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</strong>
-        </div>
-      </section>
+      <MismatchList mismatches={run.mismatches} total={run.mismatchCount} />
 
-      {run.isCurrent ? (
-        <div className="current-proof">
-          <span className="proof-dot" />
+      <section aria-labelledby="evidence-title" className="card">
+        <h2 id="evidence-title">What was checked</h2>
+        <dl className="evidence">
           <div>
-            <strong>Current approved revision</strong>
-            <span>This run is bound to the contract&apos;s latest schema hash.</span>
+            <dt>URL</dt>
+            <dd><code>{run.targetUrl}</code></dd>
           </div>
-        </div>
-      ) : null}
-
-      <MismatchList mismatches={run.mismatches} />
+          <div>
+            <dt>Contract</dt>
+            <dd>
+              <Link className="text-link" href={`/contracts/${run.contractId}`}>
+                {run.contractName}
+              </Link>
+              , revision {run.revisionNumber}
+              {run.isCurrent ? " (current)" : ""}
+            </dd>
+          </div>
+          <div>
+            <dt>HTTP status</dt>
+            <dd>{run.httpStatus ?? "No response"}</dd>
+          </div>
+          <div>
+            <dt>Request headers</dt>
+            <dd>{run.headerNames.join(", ") || "None added"}</dd>
+          </div>
+          <div>
+            <dt>Time taken</dt>
+            <dd>{run.durationMs.toLocaleString("en")} ms</dd>
+          </div>
+          <div>
+            <dt>Checked at</dt>
+            <dd>{formatTime(run.createdAt)}</dd>
+          </div>
+          <div>
+            <dt>Contract fingerprint (SHA-256)</dt>
+            <dd><code>{run.schemaHash}</code></dd>
+          </div>
+        </dl>
+        <details className="schema-details">
+          <summary>View the rules used for this check</summary>
+          <pre className="code-panel" tabIndex={0}>
+            {JSON.stringify(run.schema, null, 2)}
+          </pre>
+        </details>
+      </section>
     </div>
   );
 }

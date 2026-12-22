@@ -1,80 +1,47 @@
-import Ajv2020, { type ErrorObject } from "ajv/dist/2020.js";
+import Ajv2020 from "ajv/dist/2020.js";
 
 import type {
   JsonSchema,
   ValidationMismatch,
 } from "@/core/contracts/types";
+import { collectMismatches } from "@/core/validation/collect-mismatches";
 
-const ajv = new Ajv2020({
-  allErrors: true,
-  strict: true,
-  verbose: true,
-});
-
-function escapeJsonPointer(segment: string): string {
-  return segment.replaceAll("~", "~0").replaceAll("/", "~1");
-}
-
-function mismatchPath(error: ErrorObject): string {
-  if (error.keyword === "required") {
-    const missingProperty = (error.params as { missingProperty: string })
-      .missingProperty;
-    return `${error.instancePath}/${escapeJsonPointer(missingProperty)}`;
-  }
-
-  return error.instancePath || "/";
-}
-
-function normalizeError(error: ErrorObject): ValidationMismatch {
-  const evidence = mismatchEvidence(error);
-
-  return {
-    path: mismatchPath(error),
-    keyword: error.keyword,
-    message: error.message ?? "failed validation",
-    ...evidence,
-  };
-}
-
-function jsonType(value: unknown): string {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  if (typeof value === "number" && Number.isInteger(value)) return "integer";
-  return typeof value;
-}
-
-function mismatchEvidence(
-  error: ErrorObject,
-): Pick<ValidationMismatch, "expected" | "actual"> {
-  if (error.keyword === "required") {
-    return { expected: "property to be present", actual: "missing" };
-  }
-
-  if (error.keyword === "type") {
-    return {
-      expected: (error.params as { type: string }).type,
-      actual: jsonType(error.data),
-    };
-  }
-
-  return {
-    expected:
-      typeof error.schema === "string"
-        ? error.schema
-        : JSON.stringify(error.schema ?? error.keyword),
-    actual: jsonType(error.data),
-  };
-}
+/** A wrong list can fail once per item, so reports keep only the first ones. */
+export const MAX_STORED_MISMATCHES = 100;
 
 export function validateResponse(
   schema: JsonSchema,
   body: unknown,
-): { valid: boolean; mismatches: ValidationMismatch[] } {
+): { valid: boolean; mismatches: ValidationMismatch[]; mismatchCount: number } {
+  // Ajv caches every compiled schema for the life of the instance. Each run
+  // parses its schema from storage, so a shared instance would never free one.
+  const ajv = new Ajv2020({
+    allowUnionTypes: true,
+    // Without this, a missing field named "constructor" counts as present.
+    ownProperties: true,
+    strict: true,
+  });
   const validate = ajv.compile(schema);
-  const valid = validate(body);
 
+  // Ajv alone decides whether the response passes. It stops at the first
+  // problem, and the complete list comes from the bounded collector.
+  if (validate(body)) return { valid: true, mismatches: [], mismatchCount: 0 };
+
+  const found = collectMismatches(schema, body, MAX_STORED_MISMATCHES);
+  if (found.mismatchCount > 0) return { valid: false, ...found };
+
+  const [error] = validate.errors ?? [];
   return {
-    valid,
-    mismatches: valid ? [] : (validate.errors ?? []).map(normalizeError),
+    valid: false,
+    mismatchCount: 1,
+    mismatches: [
+      {
+        path: error?.instancePath || "/",
+        keyword: error?.keyword ?? "unknown",
+        message: error?.message ?? "failed validation",
+        expected: "a value that follows the contract",
+        actual: "a different value",
+      },
+    ],
   };
 }

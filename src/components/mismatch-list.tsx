@@ -1,34 +1,54 @@
+import { countLabel } from "@/components/format";
 import type { ValidationMismatch } from "@/core/contracts/types";
+
+const problemNames: Record<string, string> = {
+  required: "Missing",
+  type: "Wrong type",
+  additionalProperties: "Unexpected field",
+};
 
 export function MismatchList({
   mismatches,
+  total,
 }: {
   mismatches: ValidationMismatch[];
+  total: number;
 }) {
   if (mismatches.length === 0) return null;
 
   return (
-    <section className="report-section">
-      <div className="section-heading-row">
-        <div>
-          <p className="eyebrow">Field-level evidence</p>
-          <h2>{mismatches.length} contract mismatches</h2>
-        </div>
-      </div>
-      <div className="mismatch-list">
-        {mismatches.map((mismatch, index) => (
-          <div className="mismatch-row" key={`${mismatch.path}-${mismatch.keyword}-${index}`}>
-            <span className="mismatch-index">{String(index + 1).padStart(2, "0")}</span>
-            <code>{mismatch.path}</code>
-            <span className="keyword-chip">{mismatch.keyword}</span>
-            <div className="mismatch-message">
-              <p>{mismatch.message}</p>
-              <small>
-                Expected {mismatch.expected} · received {mismatch.actual}
-              </small>
-            </div>
-          </div>
-        ))}
+    <section aria-labelledby="mismatch-title" className="card">
+      <h2 id="mismatch-title">{countLabel(total, "problem")} to fix</h2>
+      {total > mismatches.length ? (
+        <p className="section-copy">Showing the first {mismatches.length}.</p>
+      ) : null}
+      <div className="table-scroll">
+        <table className="mismatch-table">
+          <thead>
+            <tr>
+              <th scope="col">Field</th>
+              <th scope="col">Problem</th>
+              <th scope="col">Expected</th>
+              <th scope="col">Received</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mismatches.map((mismatch, index) => (
+              <tr key={index}>
+                <th scope="row"><code>{mismatch.path}</code></th>
+                <td>{problemNames[mismatch.keyword] ?? mismatch.message}</td>
+                <td>
+                  {mismatch.keyword === "required"
+                    ? "a value"
+                    : mismatch.expected}
+                </td>
+                <td>
+                  {mismatch.keyword === "required" ? "nothing" : mismatch.actual}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
   );

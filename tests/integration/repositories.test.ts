@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { hashSchema } from "@/core/contracts/hash-schema";
@@ -11,11 +12,13 @@ import { openDatabase } from "@/server/db";
 import {
   createContract,
   createRevision,
+  deleteContract,
   getContract,
   listContracts,
 } from "@/server/repositories/contracts";
 import {
   getValidationRun,
+  listValidationRuns,
   saveValidationRun,
 } from "@/server/repositories/runs";
 
@@ -178,5 +181,92 @@ describe("SQLite repositories", () => {
       status: "passed",
     });
     expect(getValidationRun("missing-run", database)).toBeNull();
+  });
+
+  test("upgrades_a_database_from_the_first_release", () => {
+    const path = join(directory, "old.db");
+    const old = new Database(path);
+    old.exec(`
+      CREATE TABLE contracts (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+        ticket_reference TEXT, current_revision_id TEXT, created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL);
+      CREATE TABLE contract_revisions (id TEXT PRIMARY KEY, contract_id TEXT NOT NULL,
+        revision INTEGER NOT NULL, expected_json TEXT NOT NULL, schema_json TEXT NOT NULL,
+        schema_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE validation_runs (id TEXT PRIMARY KEY, contract_id TEXT NOT NULL,
+        revision_id TEXT NOT NULL, schema_hash TEXT NOT NULL, target_url TEXT NOT NULL,
+        status TEXT NOT NULL, http_status INTEGER, duration_ms INTEGER NOT NULL,
+        mismatches_json TEXT NOT NULL, created_at TEXT NOT NULL);
+      INSERT INTO contracts VALUES ('c', 'Old', NULL, 'r', '2026-01-01', '2026-01-01');
+      INSERT INTO contract_revisions VALUES ('r', 'c', 1, '{}', '{"type":"object"}', 'h', '2026-01-01');
+      INSERT INTO validation_runs VALUES ('v', 'c', 'r', 'h', 'http://localhost', 'contract_failed',
+        200, 5, '[{"path":"/id","keyword":"required","message":"m","expected":"e","actual":"a"}]', '2026-01-01');
+    `);
+    old.close();
+
+    const upgraded = openDatabase(path);
+    try {
+      expect(getValidationRun("v", upgraded)).toMatchObject({
+        mismatchCount: 1,
+        detail: null,
+        headerNames: [],
+      });
+      expect(listValidationRuns("c", 20, upgraded)[0].mismatchCount).toBe(1);
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  test("lists_the_latest_result_for_the_current_revision_only", () => {
+    const expected: JsonValue = { id: 1 };
+    const contract = createContract(
+      { name: "Tracked", expected, schema: inferSchema(expected) },
+      database,
+    );
+    const save = (status: "passed" | "contract_failed") =>
+      saveValidationRun(
+        {
+          contractId: contract.id,
+          revisionId: contract.currentRevision.id,
+          targetUrl: "http://localhost",
+          status,
+          durationMs: 1,
+        },
+        database,
+      );
+
+    expect(listContracts(database)[0].lastRun).toBeNull();
+    save("contract_failed");
+    save("passed");
+    expect(listContracts(database)[0].lastRun?.status).toBe("passed");
+    expect(
+      listValidationRuns(contract.id, 1, database).map(({ status }) => status),
+    ).toEqual(["passed"]);
+
+    createRevision(contract.id, { id: "1" }, inferSchema({ id: "1" }), database);
+    expect(listContracts(database)[0].lastRun).toBeNull();
+  });
+
+  test("deletes_a_contract_with_its_revisions_and_reports", () => {
+    const expected: JsonValue = { id: 1 };
+    const contract = createContract(
+      { name: "Removed", expected, schema: inferSchema(expected) },
+      database,
+    );
+    const run = saveValidationRun(
+      {
+        contractId: contract.id,
+        revisionId: contract.currentRevision.id,
+        targetUrl: "http://localhost",
+        status: "passed",
+        durationMs: 1,
+      },
+      database,
+    );
+
+    expect(deleteContract(contract.id, database)).toBe(true);
+    expect(getContract(contract.id, database)).toBeNull();
+    expect(getValidationRun(run.id, database)).toBeNull();
+    expect(deleteContract(contract.id, database)).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
@@ -10,7 +11,7 @@ const systemChrome =
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
-  timeout: 120_000,
+  timeout: 30_000,
   retries: process.env.CI ? 2 : 0,
   reporter: "list",
   use: {
@@ -27,13 +28,16 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "pnpm exec next dev --hostname 127.0.0.1 --port 3100",
+    // Serves the production build made by `pnpm test:e2e`.
+    command: "pnpm exec next start --hostname 127.0.0.1 --port 3100",
     env: {
-      ...process.env,
-      API_CONTRACT_GATE_DB_PATH: path.resolve("test-results/e2e.db"),
+      API_CONTRACT_GATE_DB_PATH: path.join(
+        tmpdir(),
+        `api-contract-gate-e2e-${process.pid}`,
+        "e2e.db",
+      ),
     },
     url: "http://127.0.0.1:3100/api/contracts",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    reuseExistingServer: false,
   },
 });

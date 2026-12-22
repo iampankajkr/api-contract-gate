@@ -81,6 +81,7 @@ describe("runValidation", () => {
       status: "network_failed",
       httpStatus: null,
       mismatches: [],
+      detail: "The connection failed.",
     });
   });
 
@@ -162,7 +163,7 @@ describe("runValidation", () => {
         schema,
         fetchImpl,
       }),
-    ).rejects.toThrow("http or https");
+    ).rejects.toThrow("http:// or https://");
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

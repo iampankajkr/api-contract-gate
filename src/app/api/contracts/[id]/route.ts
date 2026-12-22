@@ -1,26 +1,29 @@
 import { NextResponse } from "next/server";
 
-import { getContract } from "@/server/repositories/contracts";
+import { ApiError, respond } from "@/server/api";
+import { deleteContract, getContract } from "@/server/repositories/contracts";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function GET(_request: Request, context: RouteContext) {
-  const { id } = await context.params;
-  const contract = getContract(id);
+function notFound(): ApiError {
+  return new ApiError("CONTRACT_NOT_FOUND", "Contract not found", 404);
+}
 
-  if (!contract) {
-    return NextResponse.json(
-      {
-        error: {
-          code: "CONTRACT_NOT_FOUND",
-          message: "Contract not found",
-        },
-      },
-      { status: 404 },
-    );
-  }
+export function GET(_request: Request, context: RouteContext) {
+  return respond(async () => {
+    const { id } = await context.params;
+    const contract = getContract(id);
+    if (!contract) throw notFound();
+    return NextResponse.json(contract);
+  });
+}
 
-  return NextResponse.json(contract);
+export function DELETE(_request: Request, context: RouteContext) {
+  return respond(async () => {
+    const { id } = await context.params;
+    if (!deleteContract(id)) throw notFound();
+    return new Response(null, { status: 204 });
+  });
 }

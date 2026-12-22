@@ -16,7 +16,7 @@ export type JsonSchemaType =
 
 export interface JsonSchema {
   $schema?: "https://json-schema.org/draft/2020-12/schema";
-  type?: JsonSchemaType;
+  type?: JsonSchemaType | JsonSchemaType[];
   properties?: Record<string, JsonSchema>;
   required?: string[];
   items?: JsonSchema;
@@ -28,7 +28,8 @@ export type ValidationStatus =
   | "contract_failed"
   | "http_failed"
   | "network_failed"
-  | "parse_failed";
+  | "parse_failed"
+  | "too_large";
 
 export interface ValidationMismatch {
   path: string;
@@ -72,6 +73,8 @@ export type ContractWithCurrentRevision = ContractWithRevision;
 export interface ContractSummary extends Contract {
   currentRevisionNumber: number;
   currentSchemaHash: string;
+  /** Latest run against the current revision, or null when it has not been tested. */
+  lastRun: { status: ValidationStatus; createdAt: string } | null;
 }
 
 export interface SaveRunInput {
@@ -82,6 +85,12 @@ export interface SaveRunInput {
   httpStatus?: number | null;
   durationMs: number;
   mismatches?: ValidationMismatch[];
+  /** Total found, which can exceed the number of stored mismatches. */
+  mismatchCount?: number;
+  /** Plain-language reason for a run that never reached contract checking. */
+  detail?: string | null;
+  /** Names only. Header values can be credentials and are never stored. */
+  headerNames?: string[];
 }
 
 export interface ValidationRun {
@@ -94,6 +103,9 @@ export interface ValidationRun {
   httpStatus: number | null;
   durationMs: number;
   mismatches: ValidationMismatch[];
+  mismatchCount: number;
+  detail: string | null;
+  headerNames: string[];
   createdAt: string;
 }
 
@@ -101,4 +113,14 @@ export interface ValidationRunWithContract extends ValidationRun {
   contractName: string;
   revisionNumber: number;
   isCurrent: boolean;
+  schema: JsonSchema;
+}
+
+export interface ValidationRunSummary {
+  id: string;
+  targetUrl: string;
+  status: ValidationStatus;
+  mismatchCount: number;
+  revisionNumber: number;
+  createdAt: string;
 }

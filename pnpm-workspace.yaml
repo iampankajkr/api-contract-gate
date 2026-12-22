@@ -1,3 +1,9 @@
 allowBuilds:
   better-sqlite3: true
   unrs-resolver: true
+
+# Patched versions of indirect development dependencies. Remove an entry once
+# the package that depends on it asks for a fixed version by itself.
+overrides:
+  "minimatch@>=7 <11.0.8": "^11.0.8"
+  "vite@<8.3.7": "^8.3.7"

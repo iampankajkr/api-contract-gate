@@ -1,138 +1,137 @@
 # API Contract Gate
 
-API Contract Gate is a local-first developer tool that turns an expected JSON response into an executable API contract. A backend developer runs the contract against a real endpoint and gets a reproducible, field-level report tied to the exact contract revision and schema hash.
+Check that an API returns the JSON you agreed on.
 
-It demonstrates a simple idea: a Jira status should eventually move to **Ready for Frontend** because a trusted check passed—not because somebody uploaded a screenshot.
+Paste an example of the response your frontend needs. API Contract Gate turns it into a contract, calls the real endpoint, and lists every field that is missing or has the wrong type. It runs on your own machine, so it can reach `localhost` and private APIs.
 
-![API Contract Gate product workflow](./api-contract-gate-workflow.png)
+![A report that lists three fields that do not match the contract](docs/images/report.png)
 
-[Explore the interactive product workflow](./api-contract-gate-flow.html) to trace
-the implemented local-first path, the failure loop, and the planned CI/Jira gate.
+## When it helps
 
-## What the MVP proves
+- **Backend developers** can check an endpoint before handing it over.
+- **Frontend developers** can check whether a broken screen is caused by a changed response.
+- **Teams** can point to a saved report that shows which URL was checked, when, and against which version of the contract.
 
-- Infer a JSON Schema Draft 2020-12 contract from expected JSON.
-- Store immutable contract revisions in SQLite.
-- Bind every validation run to a revision ID and deterministic SHA-256 schema hash.
-- Call localhost, staging, or private-network HTTP endpoints from the local runner.
-- Distinguish contract, HTTP, network/timeout, and invalid-JSON failures.
-- Show normalized mismatch paths such as `/customer/email` and `/items/0/quantity`.
-- Keep a stable local report URL that survives page reloads.
-- Run the same application with Node.js or Docker.
+It checks field names and types, not values. It is not a replacement for an API test suite or an OpenAPI toolchain.
 
-Jira, authentication, AI generation, CLI/CI runners, and multi-endpoint contracts are intentionally outside this first release.
+## Install and run
 
-## Five-minute demo
-
-1. Open the app and select **Create a contract**.
-2. Keep the seeded Order Details JSON and select **Preview Contract**.
-3. Review the inferred schema, then select **Save Revision 1**.
-4. Select **Broken sample** and run validation. The report identifies:
-   - missing `/customer/email`
-   - incorrect `/total` type
-   - incorrect `/items/0/quantity` type
-5. Return to the contract, select **Corrected sample**, and run again.
-6. The new report passes and remains available at its `/runs/{id}` URL.
-
-## Run locally
-
-Requirements:
-
-- Node.js 22 or newer
-- pnpm 11 (declared in `packageManager`)
+You need the latest release of [Node.js](https://nodejs.org) 22 or 24, and [pnpm](https://pnpm.io/installation) 11. Download or clone this repository, then run these commands in its folder:
 
 ```bash
-corepack enable
 pnpm install
-pnpm dev
+pnpm build
+pnpm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The default database is `data/api-contract-gate.db` and is created automatically.
+Open [http://localhost:3000](http://localhost:3000). To use another port, run `pnpm start --port 3100`.
 
-To store it elsewhere:
+Contracts and reports are saved in `data/api-contract-gate.db`, which is created on first use. Back up or delete that folder to keep or reset your data.
 
-```bash
-API_CONTRACT_GATE_DB_PATH=/absolute/path/contracts.db pnpm dev
-```
-
-## Run with Docker
+### Docker
 
 ```bash
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Compose stores SQLite in the named `contract-gate-data` volume, so contracts and reports survive container replacement.
+Data is kept in the `contract-gate-data` volume. To use another port, set `API_CONTRACT_GATE_PORT`.
 
-If port 3000 is already occupied:
+Inside a container, `localhost` means the container. To check an API running on your machine, use `http://host.docker.internal:8080` in place of `http://localhost:8080`. On Linux, that API must also listen on an address other than `127.0.0.1`.
 
-```bash
-API_CONTRACT_GATE_PORT=3100 docker compose up --build
-```
+## Use it
 
-The browser may use a different host port, but built-in samples are resolved
-inside the server on its internal port. For unusual proxy or container setups,
-set `API_CONTRACT_GATE_INTERNAL_ORIGIN` to an origin the application server can
-use to reach itself.
+1. Choose **Try the order example**, or **New contract** to paste your own JSON.
+2. Choose **Review fields**. One example cannot show which fields are optional, so set **Required**, **Can be null** and the type where the guess is wrong.
+3. Save the contract, enter the URL of an endpoint and choose **Run check**. Add an `Authorization` or other header under **Request headers** if the API needs one.
+4. Fix what the report lists and check again.
 
-## Architecture
+The order example comes with a built-in sample API that has a broken and a corrected version, so you can see both results without an API of your own.
 
-| Layer | Responsibility |
+![The rules of a contract, with a type and two checkboxes for each field](docs/images/rules.png)
+
+When the agreement changes, choose **Change contract**. This saves a new revision, and earlier reports are marked as out of date.
+
+![A contract page with its reports](docs/images/contract.png)
+
+### What each result means
+
+| Result | Meaning |
 | --- | --- |
-| Next.js App Router | Browser UI and local HTTP routes |
-| Contract core | Framework-independent schema inference and canonical hashing |
-| Validation core | Ajv validation, error normalization, timeout and response classification |
-| SQLite repositories | Immutable revisions, current-revision pointer, stored validation evidence |
-| Local runner | Makes one bounded HTTP request to an endpoint reachable from this machine |
+| Passed | Every required field is present with the right type |
+| Does not match | The API returned JSON that breaks the contract |
+| HTTP error | The status was not 2xx. Redirects are reported and not followed |
+| No response | Connection, DNS or certificate problem, or no full answer in 10 seconds |
+| Not JSON | The body was empty or could not be read as JSON |
+| Too large | The body was larger than 2 MB |
 
-The contract and validation modules do not import Next.js or persistence code. That boundary allows a future CLI, CI worker, or Jira adapter to reuse the same behavior.
+### How a contract is worked out
 
-## Why a local runner?
+- Every field in the example is required until you change it. Extra fields in a response are accepted.
+- All items of a list are combined. A field missing from some items becomes optional.
+- `50` is read as an integer and `49.5` as a number. JSON has no way to tell that `50` is a price, so choose `number` when decimals are possible.
+- An empty list accepts any items.
 
-A hosted service cannot call an API bound to a developer's `localhost`, and many company staging APIs are reachable only inside a private network. Running the validator locally keeps those endpoints reachable without exposing them publicly.
+The result is standard [JSON Schema](https://json-schema.org) (draft 2020-12), which you can copy from the contract page.
 
-For a future Jira integration, Jira acts as the control plane: it triggers a job and displays its status. A trusted runner inside CI or the company network executes the contract test and returns machine-generated evidence.
+## Use it from a script
 
-## Security boundary
-
-This MVP intentionally accepts arbitrary `http:` and `https:` URLs because it is designed to run on a developer-controlled machine. Do **not** expose it as a public multi-user service without adding authentication, URL allowlists, private-address protections, credential isolation, request-size limits, and a reverse proxy.
-
-Only one request is made per run, with a five-second timeout and no retry. The tool never accepts a user-uploaded pass report as trusted proof.
-
-## Development commands
+While the app is running, the same check is available over HTTP. This command fails when the endpoint does not pass:
 
 ```bash
+curl -sS http://localhost:3000/api/contracts/CONTRACT_ID/validate \
+  -H 'content-type: application/json' \
+  -d '{"targetUrl":"http://localhost:8080/orders/1001","headers":{"Authorization":"Bearer TOKEN"}}' \
+  | jq -e '.status == "passed"'
+```
+
+| Request | Purpose |
+| --- | --- |
+| `GET /api/contracts` | List contracts |
+| `POST /api/contracts` | Create one from `name`, `expectedJsonText` and optional `ticketReference` and `schema` |
+| `GET` or `DELETE /api/contracts/{id}` | Read or delete one |
+| `POST /api/contracts/{id}/revisions` | Save a new revision from `expectedJsonText` and optional `schema` |
+| `POST /api/contracts/{id}/validate` | Check `targetUrl` with optional `headers` |
+| `GET /api/runs/{id}` | Read a report |
+
+## Security
+
+**Do not put this app on the public internet.** It has no login, and calling any URL it is given is its purpose. Anyone who can open it can read your contracts and use your machine to reach other hosts, including private ones.
+
+What the app does to stay safe on your machine:
+
+- It listens on `127.0.0.1` only, and Docker publishes the port on `127.0.0.1` only.
+- It refuses requests for unknown host names and writes from other websites, so a page in your browser cannot use it behind your back.
+- It never saves header values. Reports list header names only. URLs that contain a username or password are refused.
+- It limits the time and size of a response, and refuses schema keywords it does not use.
+
+URLs are saved as you enter them, including the query string. If an API takes its key in the URL, that key is stored in the local database and shown in the report.
+
+To share the app inside a trusted network, put it behind a proxy that adds a login, and list its host name in `API_CONTRACT_GATE_ALLOWED_HOSTS`. All settings are in [`.env.example`](.env.example).
+
+For an API with a private certificate authority, start the app with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`.
+
+To report a vulnerability, use **Report a vulnerability** on the Security tab of the repository instead of a public issue.
+
+## Limits
+
+- Checks are `GET` requests. Other methods are not supported yet.
+- Values, formats and allowed value lists are not checked.
+- Each contract covers one response shape.
+
+## Develop
+
+```bash
+pnpm dev           # development server on port 3000
+pnpm lint
+pnpm typecheck
 pnpm test          # unit and integration tests
-pnpm run lint      # ESLint
-pnpm run typecheck # strict TypeScript
-pnpm run build     # production Next.js build
-pnpm run test:e2e  # real browser broken-to-passing journey
+pnpm test:e2e      # production build and browser tests on port 3100
 ```
 
-On macOS, the Playwright configuration uses installed Google Chrome when available. On other systems, install the bundled browser once:
+The browser tests use Google Chrome on macOS when it is installed. Otherwise run `pnpm exec playwright install chromium` once.
 
-```bash
-pnpm exec playwright install chromium
-```
+[docs/architecture.md](docs/architecture.md) explains how the code is organised. Please include a test with every fix.
 
-The E2E server uses port 3100 to avoid disturbing a normal development server on port 3000.
+## License
 
-## Project structure
-
-```text
-src/core/contracts/       schema inference, domain types, SHA-256 hashing
-src/core/validation/      Ajv validation and HTTP runner
-src/server/repositories/  SQLite persistence boundaries
-src/app/api/              contract, sample, validation, and report routes
-src/app/                  contract workflow and report pages
-tests/                    unit, integration, and Playwright coverage
-```
-
-## Roadmap
-
-1. Publish the validation core as a CLI for local preflight checks.
-2. Add a CI runner that produces signed validation attestations.
-3. Build a Jira Forge issue panel and workflow gate.
-4. Add team authentication, secrets management, and endpoint allowlists.
-5. Support OpenAPI/Postman import and multiple endpoints per contract.
-
-The intended production flow is: approve a versioned contract, implement the API, run the trusted check, and allow the Jira transition only when the latest approved revision passes.
+[MIT](LICENSE)

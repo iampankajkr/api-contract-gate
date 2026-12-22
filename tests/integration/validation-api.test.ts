@@ -13,6 +13,7 @@ import {
   createContract,
   createRevision,
 } from "@/server/repositories/contracts";
+import { getValidationRun } from "@/server/repositories/runs";
 import { brokenOrder, correctedOrder, expectedOrder } from "@/sample/order-payloads";
 
 describe("validation API", () => {
@@ -39,6 +40,12 @@ describe("validation API", () => {
         request.url === "/api/sample/orders/ORD-1001?mode=corrected"
       ) {
         response.end(JSON.stringify(correctedOrder));
+        return;
+      }
+      if (request.url === "/private") {
+        const allowed = request.headers.authorization === "Bearer test-value";
+        response.statusCode = allowed ? 200 : 401;
+        response.end(JSON.stringify(allowed ? correctedOrder : {}));
         return;
       }
       response.statusCode = 404;
@@ -138,10 +145,58 @@ describe("validation API", () => {
     await expect(unsupported.json()).resolves.toEqual({
       error: {
         code: "INVALID_TARGET_URL",
-        message: expect.stringContaining("http or https"),
+        message: expect.stringContaining("http:// or https://"),
       },
     });
     expect(missing.status).toBe(404);
+  });
+
+  test("sends_headers_but_stores_only_their_names", async () => {
+    const contract = newOrderContract();
+    const response = await validateContract(
+      new Request("http://localhost/", {
+        method: "POST",
+        body: JSON.stringify({
+          targetUrl: `${baseUrl}/private`,
+          headers: { Authorization: "Bearer test-value" },
+        }),
+      }),
+      { params: Promise.resolve({ id: contract.id }) },
+    );
+    const body = await response.json();
+    const stored = getDatabase()
+      .prepare("SELECT * FROM validation_runs WHERE id = ?")
+      .get(body.runId);
+
+    expect(body.status).toBe("passed");
+    expect(JSON.stringify(stored)).toContain("Authorization");
+    expect(JSON.stringify(stored)).not.toContain("test-value");
+  });
+
+  test("never_stores_a_URL_that_contains_credentials", async () => {
+    const contract = newOrderContract();
+    const response = await run(contract.id, "http://user:hidden@127.0.0.1/x");
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(await response.json())).not.toContain("hidden");
+    expect(
+      getDatabase()
+        .prepare("SELECT COUNT(*) AS n FROM validation_runs WHERE contract_id = ?")
+        .get(contract.id),
+    ).toEqual({ n: 0 });
+  });
+
+  test("explains_localhost_when_running_in_a_container", async () => {
+    const contract = newOrderContract();
+    process.env.API_CONTRACT_GATE_CONTAINER = "1";
+    try {
+      const { runId } = await (
+        await run(contract.id, "http://localhost:1/")
+      ).json();
+      expect(getValidationRun(runId)?.detail).toContain("host.docker.internal");
+    } finally {
+      delete process.env.API_CONTRACT_GATE_CONTAINER;
+    }
   });
 
   test("resolves_built_in_samples_from_the_server_origin", async () => {

@@ -48,6 +48,30 @@ const DATABASE_SCHEMA = `
     ON validation_runs(contract_id, created_at DESC);
 `;
 
+const RUN_DETAIL_COLUMNS = {
+  detail: "TEXT",
+  mismatch_count: "INTEGER",
+  header_names_json: "TEXT",
+};
+
+/** Adds columns introduced after the first release to existing databases. */
+function migrate(database: AppDatabase): void {
+  const apply = database.transaction(() => {
+    database.exec(DATABASE_SCHEMA);
+    const existing = new Set(
+      (
+        database.pragma("table_info(validation_runs)") as { name: string }[]
+      ).map(({ name }) => name),
+    );
+    for (const [name, type] of Object.entries(RUN_DETAIL_COLUMNS)) {
+      if (!existing.has(name)) {
+        database.exec(`ALTER TABLE validation_runs ADD COLUMN ${name} ${type}`);
+      }
+    }
+  });
+  apply.immediate();
+}
+
 export function openDatabase(path?: string): AppDatabase {
   const databasePath = path ?? process.env.API_CONTRACT_GATE_DB_PATH ?? DEFAULT_DATABASE_PATH;
 
@@ -58,7 +82,7 @@ export function openDatabase(path?: string): AppDatabase {
   const database = new Database(databasePath);
   database.pragma("foreign_keys = ON");
   database.pragma("journal_mode = WAL");
-  database.exec(DATABASE_SCHEMA);
+  migrate(database);
 
   return database;
 }
