@@ -1,7 +1,7 @@
 {
   "name": "api-contract-gate",
   "version": "1.0.0",
-  "description": "Check that an API returns the JSON you agreed on.",
+  "description": "Check that an API returns what you expect.",
   "license": "MIT",
   "private": true,
   "type": "module",

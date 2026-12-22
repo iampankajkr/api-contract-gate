@@ -1,18 +1,19 @@
 import { describe, expect, test } from "vitest";
 
-import { checkHeaders, parseHeaderLines } from "@/core/http/request-headers";
+import { checkHeaders } from "@/core/http/request-headers";
 
 describe("request headers", () => {
-  test("parses_lines_and_keeps_colons_in_values", () => {
-    expect(
-      parseHeaderLines("Authorization: Bearer a:b\r\n\n X-Tenant :  42 "),
-    ).toEqual({ Authorization: "Bearer a:b", "X-Tenant": "42" });
+  test("accepts_names_and_values_as_they_are", () => {
+    const headers = { Authorization: "Bearer a:b", "X-Tenant": "42" };
+
+    expect(checkHeaders(headers)).toEqual(headers);
+    expect(checkHeaders(undefined)).toEqual({});
   });
 
-  test.each(["no separator", ": value", "Bad Name: x"])(
-    "refuses_line_%j",
-    (line) => {
-      expect(() => parseHeaderLines(line)).toThrow();
+  test.each([{ "Bad Name": "x" }, { "": "x" }, ["x"], { Accept: 1 }])(
+    "refuses_%j",
+    (headers) => {
+      expect(() => checkHeaders(headers)).toThrow();
     },
   );
 

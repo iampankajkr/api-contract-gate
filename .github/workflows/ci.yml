@@ -44,15 +44,15 @@ jobs:
         run: docker compose up --build --detach --wait
       - name: Check the built-in sample
         run: |
-          id=$(curl -fsS localhost:3000/api/contracts \
+          id=$(curl -fsS localhost:3000/api/sample-check \
+            -H 'content-type: application/json' -d '{}' | jq -r .id)
+          curl -fsS "localhost:3000/api/checks/$id/run" \
             -H 'content-type: application/json' \
-            -d '{"name":"Smoke test","expectedJsonText":"{\"orderId\":\"x\",\"total\":1.5}"}' | jq -r .id)
-          curl -fsS "localhost:3000/api/contracts/$id/validate" \
-            -H 'content-type: application/json' \
-            -d '{"sampleMode":"corrected"}' | tee /dev/stderr | jq -e '.status == "passed"'
+            -d '{"request":{"url":"http://localhost:3000/api/sample/orders/1001?response=fixed"}}' \
+            | tee /dev/stderr | jq -e '.status == "passed"'
       - name: Check that data survives a new container
         run: |
           docker compose up --detach --wait --force-recreate
-          curl -fsS localhost:3000/api/contracts | jq -e '.contracts | length == 1'
+          curl -fsS localhost:3000/api/checks | jq -e '.checks | length == 1'
       - if: failure()
         run: docker compose logs

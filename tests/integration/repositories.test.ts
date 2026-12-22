@@ -7,20 +7,31 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { hashSchema } from "@/core/contracts/hash-schema";
 import { inferSchema } from "@/core/contracts/infer-schema";
-import type { JsonValue } from "@/core/contracts/types";
+import { EMPTY_REQUEST } from "@/core/http/api-request";
+import type { CheckInput, JsonValue, RunInput } from "@/core/contracts/types";
 import { openDatabase } from "@/server/db";
 import {
-  createContract,
-  createRevision,
-  deleteContract,
-  getContract,
-  listContracts,
-} from "@/server/repositories/contracts";
+  createCheck,
+  deleteCheck,
+  getCheck,
+  listChecks,
+  updateCheck,
+} from "@/server/repositories/checks";
 import {
-  getValidationRun,
-  listValidationRuns,
-  saveValidationRun,
+  getRun,
+  HISTORY_LIMIT,
+  listRuns,
+  saveRun,
 } from "@/server/repositories/runs";
+
+function input(expected: JsonValue, name = "Order"): CheckInput {
+  return {
+    name,
+    request: { ...EMPTY_REQUEST, url: "http://localhost/orders/1" },
+    expected,
+    schema: inferSchema(expected),
+  };
+}
 
 describe("SQLite repositories", () => {
   let directory: string;
@@ -38,149 +49,112 @@ describe("SQLite repositories", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  test("initialization_is_idempotent", () => {
-    const secondConnection = openDatabase(databasePath);
-
-    const tables = secondConnection
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
-      )
-      .all() as Array<{ name: string }>;
-
-    expect(tables.map(({ name }) => name)).toEqual(
-      expect.arrayContaining(["contracts", "contract_revisions", "validation_runs"]),
-    );
-
-    secondConnection.close();
-  });
-
-  test("creates_a_contract_with_revision_one", () => {
-    const expected: JsonValue = { orderId: "ORD-123", total: 49.5 };
-    const schema = inferSchema(expected);
-
-    const created = createContract(
+  function save(checkId: string, overrides: Partial<RunInput> = {}) {
+    return saveRun(
       {
-        name: "Order Details API",
-        ticketReference: "DEMO-101",
-        expected,
-        schema,
-      },
-      database,
-    );
-
-    expect(created.name).toBe("Order Details API");
-    expect(created.ticketReference).toBe("DEMO-101");
-    expect(created.currentRevision).toMatchObject({
-      contractId: created.id,
-      revision: 1,
-      expected,
-      schema,
-      schemaHash: hashSchema(schema),
-    });
-  });
-
-  test("new_revisions_are_immutable_and_become_current", () => {
-    const firstExpected: JsonValue = { orderId: "ORD-123" };
-    const firstSchema = inferSchema(firstExpected);
-    const contract = createContract(
-      {
-        name: "Order Details API",
-        expected: firstExpected,
-        schema: firstSchema,
-      },
-      database,
-    );
-
-    const secondExpected: JsonValue = { orderId: "ORD-123", total: 49.5 };
-    const secondSchema = inferSchema(secondExpected);
-    const secondRevision = createRevision(
-      contract.id,
-      secondExpected,
-      secondSchema,
-      database,
-    );
-
-    expect(secondRevision.revision).toBe(2);
-    expect(getContract(contract.id, database)?.currentRevision).toEqual(
-      secondRevision,
-    );
-
-    const storedFirstRevision = database
-      .prepare(
-        "SELECT revision, expected_json AS expectedJson FROM contract_revisions WHERE id = ?",
-      )
-      .get(contract.currentRevision.id) as {
-      revision: number;
-      expectedJson: string;
-    };
-
-    expect(storedFirstRevision.revision).toBe(1);
-    expect(JSON.parse(storedFirstRevision.expectedJson)).toEqual(firstExpected);
-  });
-
-  test("lists_contracts_and_returns_null_for_missing_ids", () => {
-    const expected: JsonValue = { ok: true };
-    const created = createContract(
-      {
-        name: "Health API",
-        expected,
-        schema: inferSchema(expected),
-      },
-      database,
-    );
-
-    expect(listContracts(database)).toEqual([
-      expect.objectContaining({
-        id: created.id,
-        name: "Health API",
-        currentRevisionNumber: 1,
-      }),
-    ]);
-    expect(getContract("missing-contract", database)).toBeNull();
-  });
-
-  test("validation_runs_remain_bound_to_the_exact_revision", () => {
-    const expected: JsonValue = { orderId: "ORD-123" };
-    const contract = createContract(
-      {
-        name: "Order Details API",
-        expected,
-        schema: inferSchema(expected),
-      },
-      database,
-    );
-    const run = saveValidationRun(
-      {
-        contractId: contract.id,
-        revisionId: contract.currentRevision.id,
-        targetUrl: "http://localhost:3000/api/sample/orders/ORD-123",
+        checkId,
+        revisionId: getCheck(checkId, database)!.current.id,
+        method: "GET",
+        targetUrl: "http://localhost/orders/1",
         status: "passed",
         httpStatus: 200,
         durationMs: 12,
-        mismatches: [],
+        ...overrides,
       },
       database,
     );
+  }
 
-    const nextExpected: JsonValue = { orderId: "ORD-123", total: 49.5 };
-    createRevision(
-      contract.id,
-      nextExpected,
-      inferSchema(nextExpected),
-      database,
+  test("opening_a_database_twice_keeps_its_data", () => {
+    const { id } = createCheck(input({ id: 1 }), database);
+    const second = openDatabase(databasePath);
+
+    expect(getCheck(id, second)?.name).toBe("Order");
+    second.close();
+  });
+
+  test("creates_a_check_with_a_hashed_first_version", () => {
+    const expected = { orderId: "ORD-123", total: 49.5 };
+    const created = createCheck(input(expected), database);
+
+    expect(created).toMatchObject({
+      name: "Order",
+      request: { method: "GET", url: "http://localhost/orders/1" },
+      current: {
+        version: 1,
+        expected,
+        schemaHash: hashSchema(inferSchema(expected)),
+      },
+    });
+    expect(getCheck(created.id, database)).toEqual(created);
+    expect(getCheck("missing", database)).toBeNull();
+  });
+
+  test("keeps_the_old_version_when_the_expected_response_changes", () => {
+    const first = createCheck(input({ id: 1 }), database);
+    const run = save(first.id);
+    const second = updateCheck(first.id, input({ id: 1, total: 2 }), database);
+
+    expect(second.current.version).toBe(2);
+    expect(getRun(run.id, database)).toMatchObject({
+      checkName: "Order",
+      version: 1,
+      isCurrent: false,
+      expected: { id: 1 },
+      schemaHash: first.current.schemaHash,
+    });
+    expect(getRun("missing", database)).toBeNull();
+  });
+
+  test("refuses_a_run_for_a_version_of_another_check", () => {
+    const first = createCheck(input({ id: 1 }), database);
+    const second = createCheck(input({ id: 1 }), database);
+
+    expect(() => save(first.id, { revisionId: second.current.id })).toThrow();
+  });
+
+  test("lists_the_latest_result_for_the_current_version_only", () => {
+    const { id } = createCheck(input({ id: 1 }), database);
+    const lastRun = () => listChecks(database)[0].lastRun;
+
+    expect(lastRun()).toBeNull();
+    save(id, { status: "contract_failed", mismatchCount: 4 });
+    expect(lastRun()).toMatchObject({ status: "contract_failed", mismatchCount: 4 });
+    save(id);
+    expect(lastRun()?.status).toBe("passed");
+    expect(listRuns(id, 1, database).map(({ status }) => status)).toEqual([
+      "passed",
+    ]);
+
+    updateCheck(id, input({ id: "1" }), database);
+    expect(lastRun()).toBeNull();
+  });
+
+  test("keeps_responses_only_for_the_runs_in_the_history", () => {
+    const { id } = createCheck(input({ id: 1 }), database);
+    const oldest = save(id, { responseText: '{"id":1}' });
+    const other = createCheck(input({ id: 1 }), database);
+    const untouched = save(other.id, { responseText: '{"id":1}' });
+    const newer = Array.from({ length: HISTORY_LIMIT }, () =>
+      save(id, { responseText: '{"id":1}' }),
     );
 
-    expect(getValidationRun(run.id, database)).toMatchObject({
-      id: run.id,
-      contractId: contract.id,
-      contractName: "Order Details API",
-      revisionId: contract.currentRevision.id,
-      revisionNumber: 1,
-      schemaHash: contract.currentRevision.schemaHash,
-      isCurrent: false,
-      status: "passed",
-    });
-    expect(getValidationRun("missing-run", database)).toBeNull();
+    expect(getRun(oldest.id, database)?.responseText).toBeNull();
+    expect(getRun(newer[0].id, database)?.responseText).toBe('{"id":1}');
+    expect(getRun(untouched.id, database)?.responseText).toBe('{"id":1}');
+  });
+
+  test("deletes_a_check_with_its_versions_and_runs", () => {
+    const { id } = createCheck(input({ id: 1 }), database);
+    const run = save(id);
+
+    expect(deleteCheck(id, database)).toBe(true);
+    expect(getCheck(id, database)).toBeNull();
+    expect(getRun(run.id, database)).toBeNull();
+    expect(
+      database.prepare("SELECT COUNT(*) AS n FROM contract_revisions").get(),
+    ).toEqual({ n: 0 });
+    expect(deleteCheck(id, database)).toBe(false);
   });
 
   test("upgrades_a_database_from_the_first_release", () => {
@@ -197,76 +171,43 @@ describe("SQLite repositories", () => {
         revision_id TEXT NOT NULL, schema_hash TEXT NOT NULL, target_url TEXT NOT NULL,
         status TEXT NOT NULL, http_status INTEGER, duration_ms INTEGER NOT NULL,
         mismatches_json TEXT NOT NULL, created_at TEXT NOT NULL);
-      INSERT INTO contracts VALUES ('c', 'Old', NULL, 'r', '2026-01-01', '2026-01-01');
-      INSERT INTO contract_revisions VALUES ('r', 'c', 1, '{}', '{"type":"object"}', 'h', '2026-01-01');
-      INSERT INTO validation_runs VALUES ('v', 'c', 'r', 'h', 'http://localhost', 'contract_failed',
-        200, 5, '[{"path":"/id","keyword":"required","message":"m","expected":"e","actual":"a"}]', '2026-01-01');
+      INSERT INTO contracts VALUES ('c', 'Old', NULL, 'r', '2026-01-01', '2026-01-01'),
+        ('d', 'Never run', NULL, 's', '2026-01-01', '2026-01-01');
+      INSERT INTO contract_revisions VALUES
+        ('r', 'c', 1, '{}', '{"type":"object"}', 'h', '2026-01-01'),
+        ('s', 'd', 1, '{}', '{"type":"object"}', 'h', '2026-01-01');
+      INSERT INTO validation_runs VALUES
+        ('u', 'c', 'r', 'h', 'http://localhost/first', 'passed', 200, 5, '[]', '2026-01-01'),
+        ('v', 'c', 'r', 'h', 'http://localhost/latest', 'contract_failed', 200, 5,
+          '[{"path":"/id","keyword":"required","message":"m","expected":"e","actual":"a"}]',
+          '2026-01-02');
     `);
     old.close();
 
-    const upgraded = openDatabase(path);
-    try {
-      expect(getValidationRun("v", upgraded)).toMatchObject({
-        mismatchCount: 1,
-        detail: null,
-        headerNames: [],
-      });
-      expect(listValidationRuns("c", 20, upgraded)[0].mismatchCount).toBe(1);
-    } finally {
-      upgraded.close();
+    // The second time covers a database that was upgraded before.
+    for (let opened = 0; opened < 2; opened += 1) {
+      const upgraded = openDatabase(path);
+      try {
+        expect(getCheck("c", upgraded)?.request).toEqual({
+          ...EMPTY_REQUEST,
+          url: "http://localhost/latest",
+        });
+        expect(getCheck("d", upgraded)?.request.url).toBe("");
+        expect(listChecks(upgraded).map(({ method }) => method)).toEqual([
+          "GET",
+          "GET",
+        ]);
+        expect(getRun("v", upgraded)).toMatchObject({
+          method: "GET",
+          mismatchCount: 1,
+          detail: null,
+          headerNames: [],
+          responseText: null,
+        });
+        expect(listRuns("c", 20, upgraded)[0].mismatchCount).toBe(1);
+      } finally {
+        upgraded.close();
+      }
     }
-  });
-
-  test("lists_the_latest_result_for_the_current_revision_only", () => {
-    const expected: JsonValue = { id: 1 };
-    const contract = createContract(
-      { name: "Tracked", expected, schema: inferSchema(expected) },
-      database,
-    );
-    const save = (status: "passed" | "contract_failed") =>
-      saveValidationRun(
-        {
-          contractId: contract.id,
-          revisionId: contract.currentRevision.id,
-          targetUrl: "http://localhost",
-          status,
-          durationMs: 1,
-        },
-        database,
-      );
-
-    expect(listContracts(database)[0].lastRun).toBeNull();
-    save("contract_failed");
-    save("passed");
-    expect(listContracts(database)[0].lastRun?.status).toBe("passed");
-    expect(
-      listValidationRuns(contract.id, 1, database).map(({ status }) => status),
-    ).toEqual(["passed"]);
-
-    createRevision(contract.id, { id: "1" }, inferSchema({ id: "1" }), database);
-    expect(listContracts(database)[0].lastRun).toBeNull();
-  });
-
-  test("deletes_a_contract_with_its_revisions_and_reports", () => {
-    const expected: JsonValue = { id: 1 };
-    const contract = createContract(
-      { name: "Removed", expected, schema: inferSchema(expected) },
-      database,
-    );
-    const run = saveValidationRun(
-      {
-        contractId: contract.id,
-        revisionId: contract.currentRevision.id,
-        targetUrl: "http://localhost",
-        status: "passed",
-        durationMs: 1,
-      },
-      database,
-    );
-
-    expect(deleteContract(contract.id, database)).toBe(true);
-    expect(getContract(contract.id, database)).toBeNull();
-    expect(getValidationRun(run.id, database)).toBeNull();
-    expect(deleteContract(contract.id, database)).toBe(false);
   });
 });

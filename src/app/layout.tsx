@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "API Contract Gate", template: "%s · API Contract Gate" },
-  description: "Check that an API returns the JSON you agreed on.",
+  description: "Check that an API returns what you expect.",
 };
 
 export default function RootLayout({

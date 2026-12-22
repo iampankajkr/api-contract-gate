@@ -20,23 +20,25 @@ function isDeeperThan(value: JsonValue, limit: number): boolean {
   return Object.values(value).some((child) => isDeeperThan(child, limit - 1));
 }
 
-export function parseExpectedJson(text: string): Parsed<JsonValue> {
-  if (!text.trim()) {
-    return { ok: false, message: "Paste an example response first." };
-  }
+/** Reads a response that someone typed or pasted. */
+export function parseJsonText(
+  text: string,
+  whenEmpty = "Paste the response you expect.",
+): Parsed<JsonValue> {
+  if (!text.trim()) return { ok: false, message: whenEmpty };
 
   let value: JsonValue;
   try {
-    value = JSON.parse(text) as JsonValue;
+    value = JSON.parse(text.trim()) as JsonValue;
   } catch (error) {
     const reason = error instanceof Error ? ` ${error.message}` : "";
-    return { ok: false, message: `The example is not valid JSON.${reason}` };
+    return { ok: false, message: `This is not valid JSON.${reason}` };
   }
 
   if (isDeeperThan(value, MAX_JSON_DEPTH)) {
     return {
       ok: false,
-      message: `The example is nested more than ${MAX_JSON_DEPTH} levels deep.`,
+      message: `The response is nested more than ${MAX_JSON_DEPTH} levels deep.`,
     };
   }
   return { ok: true, value };

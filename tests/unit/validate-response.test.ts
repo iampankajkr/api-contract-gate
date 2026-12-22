@@ -44,7 +44,8 @@ describe("validateResponse", () => {
           path: "/customer/email",
           keyword: "required",
           message: "must have required property 'email'",
-          expected: "property to be present",
+          field: "customer.email",
+          expected: "string",
           actual: "missing",
         }),
         expect.objectContaining({
@@ -56,6 +57,7 @@ describe("validateResponse", () => {
         }),
         expect.objectContaining({
           path: "/items/0/quantity",
+          field: "items[0].quantity",
           keyword: "type",
           message: "must be integer",
           expected: "integer",

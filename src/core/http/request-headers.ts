@@ -46,24 +46,3 @@ export function checkHeaders(input: unknown): Record<string, string> {
 
   return Object.fromEntries(entries) as Record<string, string>;
 }
-
-/** Parses "Name: value" lines, the format used by browser tools and curl. */
-export function parseHeaderLines(text: string): Record<string, string> {
-  const headers: [string, string][] = [];
-
-  text.split(/\r?\n/).forEach((line, index) => {
-    if (!line.trim()) return;
-    const separator = line.indexOf(":");
-    if (separator < 1) {
-      throw new InvalidHeaderError(
-        `Header line ${index + 1} must look like "Name: value".`,
-      );
-    }
-    headers.push([
-      line.slice(0, separator).trim(),
-      line.slice(separator + 1).trim(),
-    ]);
-  });
-
-  return checkHeaders(Object.fromEntries(headers));
-}

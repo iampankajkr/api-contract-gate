@@ -37,7 +37,7 @@ export default defineConfig({
         "e2e.db",
       ),
     },
-    url: "http://127.0.0.1:3100/api/contracts",
+    url: "http://127.0.0.1:3100/api/checks",
     reuseExistingServer: false,
   },
 });

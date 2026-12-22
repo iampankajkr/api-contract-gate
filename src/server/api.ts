@@ -2,11 +2,21 @@ import { NextResponse } from "next/server";
 
 import {
   parseContractSchema,
-  parseExpectedJson,
+  parseJsonText,
 } from "@/core/contracts/parse-contract";
 import { inferSchema } from "@/core/contracts/infer-schema";
-import type { JsonSchema, JsonValue } from "@/core/contracts/types";
+import { defaultCheckName } from "@/core/contracts/check-name";
+import type { CheckInput, JsonValue } from "@/core/contracts/types";
 import { BodyTooLargeError, readLimitedText } from "@/core/http/read-limited";
+import {
+  findMissing,
+  InvalidRequestError,
+  parseApiRequest,
+  type ApiRequest,
+} from "@/core/http/api-request";
+import { InvalidHeaderError } from "@/core/http/request-headers";
+import { isJson, maskSecrets } from "@/core/http/secrets";
+import { InvalidTargetUrlError } from "@/core/http/target-url";
 import { validateResponse } from "@/core/validation/validate-response";
 
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
@@ -63,14 +73,71 @@ export async function readJsonObject(
   return body as Record<string, unknown>;
 }
 
-/** Reads the example and its rules. Rules are inferred when none are sent. */
-export function readContractContent(body: Record<string, unknown>): {
-  expected: JsonValue;
-  schema: JsonSchema;
+const MAX_NAME_LENGTH = 120;
+
+/** Reads a whole check. Rules are inferred when none are sent. */
+export function readCheckInput(body: Record<string, unknown>): CheckInput {
+  const { name = "" } = body;
+  if (typeof name !== "string" || name.trim().length > MAX_NAME_LENGTH) {
+    throw new ApiError(
+      "INVALID_NAME",
+      `The name must be text of at most ${MAX_NAME_LENGTH} characters.`,
+      400,
+    );
+  }
+
+  const request = readApiRequest(body.request ?? {});
+  return {
+    name: name.trim() || defaultCheckName(request.url),
+    request,
+    ...readExpectedResponse(body),
+  };
+}
+
+export function readApiRequest(value: unknown): ApiRequest {
+  try {
+    return parseApiRequest(value);
+  } catch (error) {
+    if (error instanceof InvalidTargetUrlError) {
+      throw new ApiError("INVALID_TARGET_URL", error.message, 400);
+    }
+    if (
+      error instanceof InvalidRequestError ||
+      error instanceof InvalidHeaderError
+    ) {
+      throw new ApiError("INVALID_REQUEST", error.message, 400);
+    }
+    throw error;
+  }
+}
+
+/** Reads a response that was pasted to be compared. */
+export function readPastedResponse(value: unknown): {
+  body: JsonValue;
+  text: string;
 } {
-  const example = parseExpectedJson(
-    typeof body.expectedJsonText === "string" ? body.expectedJsonText : "",
-  );
+  const text = typeof value === "string" ? value.trim() : "";
+  const parsed = parseJsonText(text, "Paste the response you want to compare.");
+  if (!parsed.ok) throw new ApiError("INVALID_RESPONSE", parsed.message, 400);
+  return { body: parsed.value, text };
+}
+
+/** Refuses a request that cannot be sent yet and says what to enter. */
+export function requireSendable(request: ApiRequest): void {
+  if (!request.url) {
+    throw new ApiError("INVALID_TARGET_URL", "Enter the API address.", 400);
+  }
+  const missing = findMissing(request);
+  if (missing) throw new ApiError("MISSING_VALUE", missing.message, 400);
+}
+
+function readExpectedResponse(
+  body: Record<string, unknown>,
+): Pick<CheckInput, "expected" | "schema"> {
+  const text =
+    typeof body.expectedJsonText === "string" ? body.expectedJsonText : "";
+  // An example taken from a login response would hold a working token.
+  const example = parseJsonText(isJson(text) ? maskSecrets(text) : text);
   if (!example.ok) {
     throw new ApiError("INVALID_EXPECTED_JSON", example.message, 400);
   }
@@ -89,7 +156,7 @@ export function readContractContent(body: Record<string, unknown>): {
     const [first] = check.mismatches;
     throw new ApiError(
       "EXAMPLE_DOES_NOT_MATCH",
-      `The example breaks its own rules: ${first.path} is ${first.actual}, but the rule expects ${first.expected}. Change the rule or the example.`,
+      `The rule for ${first.field || "the response"} does not fit your example: the rule says ${first.expected}, the example has ${first.actual}. Change one of them.`,
       400,
     );
   }

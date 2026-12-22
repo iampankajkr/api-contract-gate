@@ -1,3 +1,5 @@
+import type { ApiRequest, HttpMethod } from "@/core/http/api-request";
+
 export type JsonPrimitive = string | number | boolean | null;
 
 export type JsonValue =
@@ -32,73 +34,90 @@ export type ValidationStatus =
   | "too_large";
 
 export interface ValidationMismatch {
+  /** JSON Pointer to the field, for example /items/0/quantity. */
   path: string;
+  /** The same field as people write it, for example items[0].quantity. */
+  field?: string;
   keyword: string;
   message: string;
   expected: string;
   actual: string;
 }
 
-export interface ContractRevision {
+/** One saved version of the response a check expects. Never changed. */
+export interface Revision {
   id: string;
-  contractId: string;
-  revision: number;
+  version: number;
   expected: JsonValue;
   schema: JsonSchema;
   schemaHash: string;
   createdAt: string;
 }
 
-export interface CreateContractInput {
+/** A request to an API together with the response it should return. */
+export interface Check {
+  id: string;
   name: string;
-  ticketReference?: string;
+  /** Saved without its secrets. */
+  request: ApiRequest;
+  createdAt: string;
+  updatedAt: string;
+  current: Revision;
+}
+
+export interface CheckInput {
+  name: string;
+  request: ApiRequest;
   expected: JsonValue;
   schema: JsonSchema;
 }
 
-export interface Contract {
+export interface CheckSummary {
   id: string;
   name: string;
-  ticketReference: string | null;
-  createdAt: string;
-  updatedAt: string;
+  method: HttpMethod;
+  /** Null until the API exists or its address is known. */
+  targetUrl: string | null;
+  /** Latest run against the current version, or null when there is none. */
+  lastRun: {
+    status: ValidationStatus;
+    mismatchCount: number;
+    createdAt: string;
+  } | null;
 }
 
-export interface ContractWithRevision extends Contract {
-  currentRevision: ContractRevision;
-}
-
-export type ContractWithCurrentRevision = ContractWithRevision;
-
-export interface ContractSummary extends Contract {
-  currentRevisionNumber: number;
-  currentSchemaHash: string;
-  /** Latest run against the current revision, or null when it has not been tested. */
-  lastRun: { status: ValidationStatus; createdAt: string } | null;
-}
-
-export interface SaveRunInput {
-  contractId: string;
+export interface RunInput {
+  checkId: string;
   revisionId: string;
-  targetUrl: string;
+  method: HttpMethod;
+  /** Null when the response was pasted, so no API was called. */
+  targetUrl: string | null;
   status: ValidationStatus;
   httpStatus?: number | null;
   durationMs: number;
   mismatches?: ValidationMismatch[];
   /** Total found, which can exceed the number of stored mismatches. */
   mismatchCount?: number;
-  /** Plain-language reason for a run that never reached contract checking. */
+  /** Plain-language reason for a run that never reached the comparison. */
   detail?: string | null;
   /** Names only. Header values can be credentials and are never stored. */
   headerNames?: string[];
+  responseText?: string | null;
 }
 
-export interface ValidationRun {
+export interface Run {
   id: string;
-  contractId: string;
-  revisionId: string;
+  checkId: string;
+  checkName: string;
+  version: number;
+  /** False once the expected response has changed since this run. */
+  isCurrent: boolean;
+  expected: JsonValue;
+  schema: JsonSchema;
   schemaHash: string;
-  targetUrl: string;
+  method: HttpMethod;
+  /** Null when the response was pasted, so no API was called. */
+  targetUrl: string | null;
   status: ValidationStatus;
   httpStatus: number | null;
   durationMs: number;
@@ -106,21 +125,19 @@ export interface ValidationRun {
   mismatchCount: number;
   detail: string | null;
   headerNames: string[];
+  /** Null when there was no body, it was too large, or it is an older run. */
+  responseText: string | null;
   createdAt: string;
 }
 
-export interface ValidationRunWithContract extends ValidationRun {
-  contractName: string;
-  revisionNumber: number;
-  isCurrent: boolean;
-  schema: JsonSchema;
-}
-
-export interface ValidationRunSummary {
+export interface RunSummary {
   id: string;
-  targetUrl: string;
+  method: HttpMethod;
+  /** Null when the response was pasted, so no API was called. */
+  targetUrl: string | null;
   status: ValidationStatus;
+  httpStatus: number | null;
   mismatchCount: number;
-  revisionNumber: number;
+  version: number;
   createdAt: string;
 }

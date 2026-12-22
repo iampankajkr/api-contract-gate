@@ -32,6 +32,17 @@ function childLabel(parent: string, name: string): string {
   return parent ? `${parent}.${name}` : name;
 }
 
+/** Writes a location the way code does: items[0].quantity. */
+export function fieldLabel(segments: (string | number)[]): string {
+  return segments.reduce<string>(
+    (label, segment) =>
+      typeof segment === "number"
+        ? `${label}[${segment}]`
+        : childLabel(label, segment),
+    "",
+  );
+}
+
 export function listFields(schema: JsonSchema): SchemaField[] {
   const fields: SchemaField[] = [];
 

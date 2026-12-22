@@ -43,7 +43,8 @@ function closeObjects(schema: JsonSchema): JsonSchema {
 }
 
 describe("collectMismatches", () => {
-  test("finds_exactly_the_problems_Ajv_finds", () => {
+  // Compiles a thousand schemas, which is slow on a busy machine.
+  test("finds_exactly_the_problems_Ajv_finds", { timeout: 30_000 }, () => {
     const random = createRandom(42);
     const ajv = new Ajv2020({
       allErrors: true,

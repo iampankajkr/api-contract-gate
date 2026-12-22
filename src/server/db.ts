@@ -7,6 +7,7 @@ export type AppDatabase = Database.Database;
 
 const DEFAULT_DATABASE_PATH = resolve("data/api-contract-gate.db");
 
+// A check is stored in `contracts`, its original name.
 const DATABASE_SCHEMA = `
   CREATE TABLE IF NOT EXISTS contracts (
     id TEXT PRIMARY KEY,
@@ -48,24 +49,41 @@ const DATABASE_SCHEMA = `
     ON validation_runs(contract_id, created_at DESC);
 `;
 
-const RUN_DETAIL_COLUMNS = {
-  detail: "TEXT",
-  mismatch_count: "INTEGER",
-  header_names_json: "TEXT",
+const ADDED_COLUMNS: Record<string, Record<string, string>> = {
+  contracts: { target_url: "TEXT", request_json: "TEXT" },
+  validation_runs: {
+    detail: "TEXT",
+    mismatch_count: "INTEGER",
+    header_names_json: "TEXT",
+    response_text: "TEXT",
+    method: "TEXT",
+  },
 };
 
 /** Adds columns introduced after the first release to existing databases. */
 function migrate(database: AppDatabase): void {
   const apply = database.transaction(() => {
     database.exec(DATABASE_SCHEMA);
-    const existing = new Set(
-      (
-        database.pragma("table_info(validation_runs)") as { name: string }[]
-      ).map(({ name }) => name),
-    );
-    for (const [name, type] of Object.entries(RUN_DETAIL_COLUMNS)) {
-      if (!existing.has(name)) {
-        database.exec(`ALTER TABLE validation_runs ADD COLUMN ${name} ${type}`);
+
+    for (const [table, columns] of Object.entries(ADDED_COLUMNS)) {
+      const existing = new Set(
+        (database.pragma(`table_info(${table})`) as { name: string }[]).map(
+          ({ name }) => name,
+        ),
+      );
+      for (const [name, type] of Object.entries(columns)) {
+        if (existing.has(name)) continue;
+        database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+        if (name === "target_url") {
+          // The address used to belong to each run. Carry the latest one over.
+          database.exec(`
+            UPDATE contracts SET target_url = (
+              SELECT runs.target_url FROM validation_runs AS runs
+              WHERE runs.contract_id = contracts.id
+              ORDER BY runs.created_at DESC, runs.rowid DESC
+              LIMIT 1
+            )`);
+        }
       }
     }
   });

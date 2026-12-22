@@ -1,18 +1,20 @@
 # API Contract Gate
 
-Check that an API returns the JSON you agreed on.
+Check that an API returns what you expect.
 
-Paste an example of the response your frontend needs. API Contract Gate turns it into a contract, calls the real endpoint, and lists every field that is missing or has the wrong type. It runs on your own machine, so it can reach `localhost` and private APIs.
+Screens break when an API leaves out a field or changes its type. Save the response you expect in API Contract Gate, then compare new responses with it. The app calls the API for you or takes a response you paste, and shows every field that is missing or has the wrong type.
 
-![A report that lists three fields that do not match the contract](docs/images/report.png)
+It runs on your own machine, so it can reach `localhost` and private APIs.
+
+![A result with three problems, and the expected and received responses side by side](docs/images/result.png)
 
 ## When it helps
 
 - **Backend developers** can check an endpoint before handing it over.
 - **Frontend developers** can check whether a broken screen is caused by a changed response.
-- **Teams** can point to a saved report that shows which URL was checked, when, and against which version of the contract.
+- **Teams** can agree on a response before the API exists, and check it later.
 
-It checks field names and types, not values. It is not a replacement for an API test suite or an OpenAPI toolchain.
+It compares field names and types, not values. It is not a replacement for an API test suite or an OpenAPI toolchain.
 
 ## Install and run
 
@@ -26,7 +28,7 @@ pnpm start
 
 Open [http://localhost:3000](http://localhost:3000). To use another port, run `pnpm start --port 3100`.
 
-Contracts and reports are saved in `data/api-contract-gate.db`, which is created on first use. Back up or delete that folder to keep or reset your data.
+Checks and results are saved in `data/api-contract-gate.db`, which is created on first use. Back up or delete that folder to keep or reset your data.
 
 ### Docker
 
@@ -40,71 +42,107 @@ Inside a container, `localhost` means the container. To check an API running on 
 
 ## Use it
 
-1. Choose **Try the order example**, or **New contract** to paste your own JSON.
-2. Choose **Review fields**. One example cannot show which fields are optional, so set **Required**, **Can be null** and the type where the guess is wrong.
-3. Save the contract, enter the URL of an endpoint and choose **Run check**. Add an `Authorization` or other header under **Request headers** if the API needs one.
-4. Fix what the report lists and check again.
+Choose **Try it with a sample** first. It opens a check of a built-in API and lets you switch between a broken and a fixed response.
 
-The order example comes with a built-in sample API that has a broken and a corrected version, so you can see both results without an API of your own.
+Then check your own API:
 
-![The rules of a contract, with a type and two checkboxes for each field](docs/images/rules.png)
+1. **Get the current response.** Choose **New check**, paste a cURL command or enter the request, and choose **Send**. If you already have a response, or the API does not exist yet, skip this step and paste the JSON.
+2. **Edit it until it is what you expect.** Change a type in the table, or edit the JSON to add, rename or remove fields. Each follows the other. Untick **Required** for fields that may be left out, then choose **Save expected response**.
+3. **Compare.** Choose **Call the API** or **Paste a response**. The result lists every field that differs from what you saved.
 
-When the agreement changes, choose **Change contract**. This saves a new revision, and earlier reports are marked as out of date.
+![A new check with a POST request, its response and the list of fields, one of which was changed](docs/images/new-check.png)
 
-![A contract page with its reports](docs/images/contract.png)
+### The request
+
+| Part | Choices |
+| --- | --- |
+| Method | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
+| Authorization | Bearer token, username and password (Basic), or an API key in a header |
+| Headers | Any, except those the HTTP client sets itself |
+| Body | JSON, URL encoded form, multipart form without files, or text |
+
+To copy a request as cURL in Chrome, open DevTools, choose **Network**, right-click the request and choose **Copy**, then **Copy as cURL**. API tools such as Postman can show a request as cURL too.
+
+Requests are sent for real each time. A `POST`, `PUT`, `PATCH` or `DELETE` can change data, so use a test environment for those.
+
+Passwords, tokens and keys are not saved. They stay in the browser tab until you close it, and the app asks for them again after that. See [Security](#security) for the details.
+
+When the API is right and your expectation is not, choose **Edit**. After you save, the last response is compared again with what you now expect, without calling the API. Earlier results stay in **History** with the version they were compared with.
 
 ### What each result means
 
 | Result | Meaning |
 | --- | --- |
-| Passed | Every required field is present with the right type |
-| Does not match | The API returned JSON that breaks the contract |
-| HTTP error | The status was not 2xx. Redirects are reported and not followed |
-| No response | Connection, DNS or certificate problem, or no full answer in 10 seconds |
-| Not JSON | The body was empty or could not be read as JSON |
-| Too large | The body was larger than 2 MB |
+| Matches | Every required field is there and has the right type |
+| Problems | The API returned JSON with missing fields or wrong types |
+| API error | The status was not 2xx. Redirects are reported and not followed |
+| No answer | Connection, DNS or certificate problem, or no full answer in 10 seconds |
+| Not JSON | The response was empty or could not be read as JSON |
+| Too large | The response was larger than 2 MB |
 
-### How a contract is worked out
+### How the fields are worked out
 
 - Every field in the example is required until you change it. Extra fields in a response are accepted.
 - All items of a list are combined. A field missing from some items becomes optional.
 - `50` is read as an integer and `49.5` as a number. JSON has no way to tell that `50` is a price, so choose `number` when decimals are possible.
 - An empty list accepts any items.
 
-The result is standard [JSON Schema](https://json-schema.org) (draft 2020-12), which you can copy from the contract page.
+The rules are standard [JSON Schema](https://json-schema.org) (draft 2020-12). You can copy them from the **Expected response** tab.
 
 ## Use it from a script
 
-While the app is running, the same check is available over HTTP. This command fails when the endpoint does not pass:
+While the app is running, a saved check can be run over HTTP. Its ID is the last part of its page address. This command fails when the response does not match:
 
 ```bash
-curl -sS http://localhost:3000/api/contracts/CONTRACT_ID/validate \
+curl -sS http://localhost:3000/api/checks/CHECK_ID/run \
   -H 'content-type: application/json' \
-  -d '{"targetUrl":"http://localhost:8080/orders/1001","headers":{"Authorization":"Bearer TOKEN"}}' \
+  -d '{"headers":{"Authorization":"Bearer TOKEN"}}' \
   | jq -e '.status == "passed"'
 ```
 
+To compare a response you already have, send it as text in `responseText`. The API is not called.
+
+`headers` are used for this run only. If the body of the request holds a password, send the whole `request` instead, because the saved one has no secrets:
+
+```json
+{
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/login",
+    "headers": [{ "name": "X-Client", "value": "ci" }],
+    "auth": { "type": "none" },
+    "body": { "type": "json", "text": "{\"email\":\"asha@example.com\",\"password\":\"…\"}" }
+  }
+}
+```
+
+`auth` is one of `{"type":"bearer","token"}`, `{"type":"basic","username","password"}` or `{"type":"apiKey","name","value"}`. `body` holds `text` for the types `json` and `text`, and `fields` for `form` and `multipart`. Parts you leave out are empty.
+
 | Request | Purpose |
 | --- | --- |
-| `GET /api/contracts` | List contracts |
-| `POST /api/contracts` | Create one from `name`, `expectedJsonText` and optional `ticketReference` and `schema` |
-| `GET` or `DELETE /api/contracts/{id}` | Read or delete one |
-| `POST /api/contracts/{id}/revisions` | Save a new revision from `expectedJsonText` and optional `schema` |
-| `POST /api/contracts/{id}/validate` | Check `targetUrl` with optional `headers` |
-| `GET /api/runs/{id}` | Read a report |
+| `GET /api/checks` | List checks with their last result |
+| `POST /api/checks` | Create one from `expectedJsonText` and optional `name`, `request` and `schema` |
+| `GET`, `PUT` or `DELETE /api/checks/{id}` | Read, replace or delete one |
+| `POST /api/checks/{id}/run` | Call the API and compare, with optional `headers` and `request`. A changed request is saved without its secrets. Or compare `responseText` |
+| `POST /api/send` | Send a `request` once and return the answer. Nothing is saved |
+| `GET /api/runs/{id}` | Read a result |
 
 ## Security
 
-**Do not put this app on the public internet.** It has no login, and calling any URL it is given is its purpose. Anyone who can open it can read your contracts and use your machine to reach other hosts, including private ones.
+**Do not put this app on the public internet.** It has no login, and calling any address it is given is its purpose. Anyone who can open it can read your checks and use your machine to reach other hosts, including private ones.
 
 What the app does to stay safe on your machine:
 
 - It listens on `127.0.0.1` only, and Docker publishes the port on `127.0.0.1` only.
 - It refuses requests for unknown host names and writes from other websites, so a page in your browser cannot use it behind your back.
-- It never saves header values. Reports list header names only. URLs that contain a username or password are refused.
+- It does not save secrets. This covers everything under **Authorization**, headers such as `Cookie` or `X-API-Key`, and body fields with names such as `password`, `token`, `api_key` or `otp`. Fields with such names are also replaced with `<not saved>` in saved responses. Results list header names only. Addresses that contain a username or password are refused.
 - It limits the time and size of a response, and refuses schema keywords it does not use.
 
-URLs are saved as you enter them, including the query string. If an API takes its key in the URL, that key is stored in the local database and shown in the report.
+Secrets are recognised by the name of their field, so a secret under an unusual name is saved. These parts are saved in the local database as they are:
+
+- **Responses.** The last 20 results of each check keep the response, up to 256 KB, so it can be shown next to the expected one. Delete a check to remove its responses.
+- **Addresses**, including the query string. If an API takes its key in the address, that key is saved and shown.
+- **Bodies of the type text.**
 
 To share the app inside a trusted network, put it behind a proxy that adds a login, and list its host name in `API_CONTRACT_GATE_ALLOWED_HOSTS`. All settings are in [`.env.example`](.env.example).
 
@@ -114,9 +152,9 @@ To report a vulnerability, use **Report a vulnerability** on the Security tab of
 
 ## Limits
 
-- Checks are `GET` requests. Other methods are not supported yet.
+- Files cannot be sent, and a token is not fetched or renewed for you.
 - Values, formats and allowed value lists are not checked.
-- Each contract covers one response shape.
+- Each check covers one response shape.
 
 ## Develop
 

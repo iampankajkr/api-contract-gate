@@ -1,13 +1,11 @@
 import { schemaTypes } from "@/core/contracts/infer-schema";
+import { fieldLabel } from "@/core/contracts/schema-fields";
 import type {
   JsonSchema,
   JsonSchemaType,
   ValidationMismatch,
 } from "@/core/contracts/types";
-
-export function escapeJsonPointer(segment: string): string {
-  return segment.replaceAll("~", "~0").replaceAll("/", "~1");
-}
+import { escapeJsonPointer } from "@/core/json/pointer";
 
 export function jsonType(value: unknown): JsonSchemaType {
   if (value === null) return "null";
@@ -18,12 +16,16 @@ export function jsonType(value: unknown): JsonSchemaType {
   return typeof value as JsonSchemaType;
 }
 
-function matchesType(value: unknown, type: JsonSchemaType): boolean {
+export function matchesType(value: unknown, type: JsonSchemaType): boolean {
   const actual = jsonType(value);
   if (type === "number") {
     return typeof value === "number" && Number.isFinite(value);
   }
   return actual === type;
+}
+
+function describeTypes(schema: JsonSchema | undefined): string {
+  return (schema && schemaTypes(schema).join(" or ")) || "any value";
 }
 
 /**
@@ -47,17 +49,22 @@ export function collectMismatches(
 
   // Segments are joined only when a problem is recorded.
   const segments: (string | number)[] = [];
-  const pathTo = (...extra: string[]) =>
-    [...segments, ...extra]
-      .map((segment) => `/${escapeJsonPointer(String(segment))}`)
-      .join("") || "/";
+  const locate = (...extra: string[]) => {
+    const all = [...segments, ...extra];
+    return {
+      path:
+        all.map((segment) => `/${escapeJsonPointer(String(segment))}`).join("") ||
+        "/",
+      field: fieldLabel(all),
+    };
+  };
 
   function visit(node: JsonSchema, value: unknown) {
     const types = schemaTypes(node);
     if (types.length > 0 && !types.some((type) => matchesType(value, type))) {
-      const expected = types.join(" or ");
+      const expected = describeTypes(node);
       record(() => ({
-        path: pathTo(),
+        ...locate(),
         keyword: "type",
         message: `must be ${expected}`,
         expected,
@@ -80,10 +87,10 @@ export function collectMismatches(
     for (const name of node.required ?? []) {
       if (Object.hasOwn(value, name)) continue;
       record(() => ({
-        path: pathTo(name),
+        ...locate(name),
         keyword: "required",
         message: `must have required property '${name}'`,
-        expected: "property to be present",
+        expected: describeTypes(node.properties?.[name]),
         actual: "missing",
       }));
     }
@@ -100,7 +107,7 @@ export function collectMismatches(
       for (const name of Object.keys(value)) {
         if (Object.hasOwn(properties, name)) continue;
         record(() => ({
-          path: pathTo(name),
+          ...locate(name),
           keyword: "additionalProperties",
           message: "must NOT have additional properties",
           expected: "no extra field",

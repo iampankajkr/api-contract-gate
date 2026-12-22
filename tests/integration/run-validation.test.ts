@@ -1,14 +1,19 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { inferSchema } from "@/core/contracts/infer-schema";
+import { EMPTY_REQUEST } from "@/core/http/api-request";
 import { runValidation } from "@/core/validation/run-validation";
 
 const schema = inferSchema({ orderId: "ORD-1001", total: 129.97 });
+const request = {
+  ...EMPTY_REQUEST,
+  url: "https://api.example.test/orders/ORD-1001",
+};
 
 describe("runValidation", () => {
   test("classifies_a_valid_response_as_passed", async () => {
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       fetchImpl: vi.fn().mockResolvedValue(
         Response.json({ orderId: "ORD-1001", total: 129.97 }),
@@ -24,7 +29,7 @@ describe("runValidation", () => {
 
   test("classifies_schema_mismatches_as_contract_failed", async () => {
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       fetchImpl: vi.fn().mockResolvedValue(
         Response.json({ orderId: "ORD-1001", total: "129.97" }),
@@ -39,7 +44,7 @@ describe("runValidation", () => {
 
   test("classifies_non_success_responses_as_http_failed", async () => {
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       fetchImpl: vi.fn().mockResolvedValue(new Response("Unavailable", { status: 503 })),
     });
@@ -53,7 +58,7 @@ describe("runValidation", () => {
 
   test("classifies_invalid_json_as_parse_failed", async () => {
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       fetchImpl: vi.fn().mockResolvedValue(
         new Response("this is not JSON", {
@@ -72,7 +77,7 @@ describe("runValidation", () => {
 
   test("classifies_fetch_errors_as_network_failed", async () => {
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       fetchImpl: vi.fn().mockRejectedValue(new TypeError("connection refused")),
     });
@@ -94,7 +99,7 @@ describe("runValidation", () => {
     );
 
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       timeoutMs: 5,
       fetchImpl: fetchImpl as typeof fetch,
@@ -123,7 +128,7 @@ describe("runValidation", () => {
     );
 
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       timeoutMs: 5,
       fetchImpl: fetchImpl as typeof fetch,
@@ -142,7 +147,7 @@ describe("runValidation", () => {
     );
 
     const outcome = await runValidation({
-      targetUrl: "https://api.example.test/orders/ORD-1001",
+      request,
       schema,
       fetchImpl,
     });
@@ -159,11 +164,28 @@ describe("runValidation", () => {
 
     await expect(
       runValidation({
-        targetUrl: "file:///private/secret.json",
+        request: { ...request, url: "file:///private/secret.json" },
         schema,
         fetchImpl,
       }),
     ).rejects.toThrow("http:// or https://");
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["GET", 404, "may need another method, such as POST"],
+    ["POST", 404, "nothing at this address for POST"],
+    ["GET", 405, "does not accept GET"],
+    ["POST", 422, "Check the body and the headers"],
+    ["POST", 401, "under Authorization"],
+    ["GET", 500, "failed while it handled"],
+  ] as const)("explains_%s_answered_with_%i", async (method, status, reason) => {
+    const outcome = await runValidation({
+      request: { ...request, method },
+      schema,
+      fetchImpl: vi.fn().mockResolvedValue(new Response("{}", { status })),
+    });
+
+    expect(outcome.detail).toContain(reason);
   });
 });
