@@ -1,5 +1,7 @@
 allowBuilds:
-  better-sqlite3: true
+  # Ships ready-made binaries. Its install step would only confirm that, and
+  # needs Python to do so.
+  better-sqlite3: false
   unrs-resolver: true
 
 # Patched versions of indirect development dependencies. Remove an entry once
