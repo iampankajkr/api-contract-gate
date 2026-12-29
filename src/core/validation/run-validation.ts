@@ -64,7 +64,7 @@ function describeNetworkError(error: unknown, url: URL, timeoutMs: number): stri
     return `The host name ${url.hostname} could not be found. Check the spelling, or your VPN if it is a private host.`;
   }
   if (code && /CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_/.test(code)) {
-    return `The HTTPS certificate was not accepted (${code}). For a private certificate authority, start the app with NODE_EXTRA_CA_CERTS.`;
+    return `The HTTPS certificate was not accepted (${code}). For a private certificate authority, set NODE_EXTRA_CA_CERTS and start again.`;
   }
   if (
     error instanceof Error &&
@@ -79,8 +79,13 @@ function describeNetworkError(error: unknown, url: URL, timeoutMs: number): stri
 function describeHttpFailure(response: Response, method: HttpMethod): string {
   const { status } = response;
   if (status >= 300 && status < 400) {
-    // The query can hold a one-time code, and this text is saved.
-    const location = response.headers.get("location")?.split("?")[0].slice(0, 500);
+    // The query and the fragment can hold a code or token, and this text is
+    // saved and printed.
+    const location = response.headers
+      .get("location")
+      ?.split(/[?#]/)[0]
+      .replace(/\/\/[^/]*@/, "//")
+      .slice(0, 500);
     return `The API answered with a redirect${location ? ` to ${location}` : ""}. Redirects are not followed, so use the final address.`;
   }
   switch (status) {

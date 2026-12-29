@@ -1,12 +1,6 @@
-import { countLabel } from "@/components/format";
-import type { ValidationStatus } from "@/core/contracts/types";
+import { countLabel, type Outcome } from "@/core/validation/describe-result";
 
 type Tone = "pass" | "fail" | "idle";
-
-interface Outcome {
-  status: ValidationStatus;
-  mismatchCount: number;
-}
 
 /** A few words for lists. */
 export function shortResult(outcome: Outcome | null): {
@@ -27,27 +21,5 @@ export function shortResult(outcome: Outcome | null): {
       return { label: "Not JSON", tone: "fail" };
     case "too_large":
       return { label: "Too large", tone: "fail" };
-  }
-}
-
-/** The heading of a result. */
-export function resultTitle({
-  status,
-  mismatchCount,
-  httpStatus,
-}: Outcome & { httpStatus: number | null }): string {
-  switch (status) {
-    case "passed":
-      return "The response matches";
-    case "contract_failed":
-      return `${countLabel(mismatchCount, "problem")} in the response`;
-    case "http_failed":
-      return `The API answered with status ${httpStatus}`;
-    case "network_failed":
-      return "The API did not answer";
-    case "parse_failed":
-      return "The API did not return JSON";
-    case "too_large":
-      return "The response is too large to check";
   }
 }

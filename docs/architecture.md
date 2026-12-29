@@ -1,25 +1,28 @@
 # Architecture
 
-API Contract Gate is one Next.js application with a SQLite file. There is no other service.
+API Contract Gate is one Next.js application with a SQLite file. There is no other service. A command line runner makes the same comparison without the application.
 
 ```text
 browser ──> src/proxy.ts ──> pages and API routes ──> SQLite
                                      │
                                      └──> src/core ──> the API being checked
+                                             ▲
+terminal or CI ──> src/cli ──────────────────┘
 ```
 
 | Folder | Responsibility |
 | --- | --- |
 | `src/core/contracts` | Infer a schema from an example, edit its rules, read untrusted schemas, hash them |
-| `src/core/validation` | Call the endpoint once, classify the result, list problems |
+| `src/core/validation` | Call the endpoint once, classify the result, list and describe problems |
 | `src/core/http` | Describe a request, read one from cURL, leave out its secrets, read bodies up to a limit |
 | `src/core/json` | Format JSON as lines that can be marked, map a problem to its line |
+| `src/cli` | Command line runner: options, files, output and exit codes |
 | `src/server` | SQLite access, request guard, shared API error handling |
 | `src/app` | Pages and HTTP routes |
 | `src/components` | Interface parts |
 | `src/sample` | Data for the sample check and its built-in API |
 
-`src/core` does not import Next.js, React or the database, so it could also serve a command-line tool.
+`src/core` does not import Next.js, React or the database, so the command line runner uses it as it is. `pnpm build:cli` bundles both into `dist/cli.js`, because Node.js cannot resolve the `@/` imports by itself.
 
 ## Checks, versions and runs
 
@@ -54,6 +57,14 @@ A pasted response starts at step 4 and is saved as a run without an address.
 The response is saved with the run when it is at most 256 KB, because the result shows it next to the expected one. Only the last 20 runs of a check keep it.
 
 The address of the built-in sample is the one in the browser. Behind a container or proxy it may not lead back to the app, so `routeRequest` calls the sample on the internal address. This applies only to the sample's own path on the host the request came in on.
+
+## Command line runner
+
+`src/cli/run.ts` reads the options and files, and leaves the call, the comparison and the wording of problems to `src/core`. It stores nothing.
+
+- Exit code 1 is kept for a response with problems. Everything else that goes wrong is 2, so a CI job can tell a broken contract from an API that is down.
+- The schema is compiled before the API is called, so a contract that cannot be used is reported without a request.
+- Messages never contain values. The reason `JSON.parse` gives for a syntax error quotes the text, so it is left out.
 
 ## Request guard
 
