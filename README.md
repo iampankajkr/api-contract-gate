@@ -89,7 +89,87 @@ When the API is right and your expectation is not, choose **Edit**. After you sa
 
 The rules are standard [JSON Schema](https://json-schema.org) (draft 2020-12). You can copy them from the **Expected response** tab.
 
-## Use it from a script
+## Use it from the command line
+
+The command line runner makes the same comparison without the app or a saved check, so it also fits a CI job. It needs one file with the response you expect. Build the runner once:
+
+```bash
+pnpm install
+pnpm build:cli
+```
+
+Then give it the file, and either an address to call or a response you saved:
+
+```bash
+node dist/cli.js order.json --url http://localhost:8080/orders/1001 \
+  --header "Authorization: Bearer $API_TOKEN"
+
+node dist/cli.js order.json --response response.json
+```
+
+```text
+2 problems in the response
+  customer.email is missing. Expected a string.
+  items[].quantity is a string in 3 places. Expected an integer.
+```
+
+The file is an example of the response, or a JSON Schema if it has `$schema` at the top. Every field of an example is required. For optional fields, copy the rules from the **Expected response** tab of a check into a file.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The response matches |
+| `1` | The response has problems |
+| `2` | The call failed, or the input cannot be used |
+
+The call is a `GET` request with the same limits as in the app: 10 seconds, 2 MB and no redirects. Header values, response values and the query of an address are never printed. Field names are.
+
+Run the file with `node` as shown. A `pnpm` script would print the whole command, including the token.
+
+### GitHub Actions
+
+This workflow checks an API on every pull request. It expects the file at `contracts/order.json` in your repository, a variable named `API_URL` and a secret named `API_TOKEN`:
+
+```yaml
+name: API contract
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: iampankajkr/api-contract-gate
+          path: api-contract-gate
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: api-contract-gate/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the runner
+        working-directory: api-contract-gate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:cli
+      - name: Compare the response
+        env:
+          API_URL: ${{ vars.API_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          node api-contract-gate/dist/cli.js contracts/order.json \
+            --url "$API_URL/orders/1001" \
+            --header "Authorization: Bearer $API_TOKEN"
+```
+
+Add `ref` with a commit SHA to the second checkout to stay on one version. GitHub does not give secrets to pull requests from forks.
+
+## Use the HTTP API
 
 While the app is running, a saved check can be run over HTTP. Its ID is the last part of its page address. This command fails when the response does not match:
 

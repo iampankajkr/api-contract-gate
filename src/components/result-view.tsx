@@ -1,13 +1,12 @@
 import Link from "next/link";
 
 import { Comparison } from "@/components/comparison";
-import { countLabel } from "@/components/format";
 import { CheckIcon, CrossIcon } from "@/components/icons";
 import { LocalTime } from "@/components/local-time";
 import { ProblemList } from "@/components/problem-list";
-import { resultTitle } from "@/components/result-text";
 import { listFields } from "@/core/contracts/schema-fields";
 import type { JsonValue, Run } from "@/core/contracts/types";
+import { countLabel, resultTitle } from "@/core/validation/describe-result";
 
 function explanation(run: Run): string {
   if (run.status === "contract_failed") {
